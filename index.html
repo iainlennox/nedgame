@@ -1794,7 +1794,19 @@ function ornateLamp(x,i){
   R(bc,x+4,78,10,30); R('#ffffff55',x+4,78,10,1); R('#ffffff99',x+6,96,6,1); R('#ffffff99',x+6,99,6,1);
   ctx.save(); ctx.globalAlpha = .18; ell(x+2,FLOOR_TOP+30,44,13,'#bcd8ff'); ctx.restore();
 }
+// ye can go in here: lit door, OPEN sign, a mat an' a bouncin' arrow
+function drawShopMarker(s,cx){
+  const x = Math.round(s.x-cx); if (x<-60||x>W+60) return;
+  const near = Math.abs(P.x-s.x)<18 && P.y<YMIN+24, on = (G.t>>5)%4;
+  R('#ffe9a8',x-11,127,22,FLOOR_TOP-127); R('#fff8dc',x-11,127,22,3); R('#2a2018',x-1,127,2,FLOOR_TOP-127); R('#c8a040',x-4,150,2,6); R('#c8a040',x+2,150,2,6);
+  R('#101010',x-13,132,26,10); R(on?'#ff3a4a':'#7a1a22',x-13,132,26,1); R(on?'#ff3a4a':'#7a1a22',x-13,141,26,1); txt('OPEN',x,140,on?'#7dff5a':'#3a6a2a','center',7,null);
+  poly('#ffe9a83a',[x-12,FLOOR_TOP,x+12,FLOOR_TOP,x+26,FLOOR_TOP+26,x-26,FLOOR_TOP+26]);   // light spillin' oot
+  poly('#7a2a2a',[x-15,FLOOR_TOP+3,x+15,FLOOR_TOP+3,x+18,FLOOR_TOP+11,x-18,FLOOR_TOP+11]); poly('#b04a3a',[x-12,FLOOR_TOP+5,x+12,FLOOR_TOP+5,x+14,FLOOR_TOP+9,x-14,FLOOR_TOP+9]);
+  const y = 88 + (near ? 4 : Math.round(Math.sin(G.t*.12)*3)), c = near ? '#7dff5a' : '#ffe23f';
+  poly('#000',[x-5,y-7,x+5,y-7,x+5,y+1,x+11,y+1,x,y+13,x-11,y+1,x-5,y+1]); poly(c,[x-3,y-5,x+3,y-5,x+3,y+3,x+7,y+3,x,y+10,x-7,y+3,x-3,y+3]);
+}
 function drawFloorDecor(cx){
+  for (const s of SHOPS) drawShopMarker(s,cx);
   let x = 430 - cx; if (x>-80 && x<W+80){ R('#8a8c90',x-34,FLOOR_TOP+8,70,4); ctx.save(); ctx.translate(Math.round(x),FLOOR_TOP+9); ctx.scale(1.6,1.6); drawReunion(0,0); ctx.restore(); }
   x = 1190 - cx; if (x>-100 && x<W+100) drawWalkingClock(x, FLOOR_TOP+12);
   for (let i=Math.floor(cx/160)-1;i<=Math.floor((cx+W)/160)+1;i++){
