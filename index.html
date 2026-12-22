@@ -2,14 +2,47 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>TAM — Saturday Night in Glesga · Lennox Productions</title>
 <style>
   html,body{margin:0;height:100%;background:#000;display:flex;align-items:center;justify-content:center;overflow:hidden}
   canvas{image-rendering:pixelated;image-rendering:crisp-edges;display:block}
+  /* on-screen controls, only for touch screens */
+  #touch,#rotate{display:none}
+  body.touch{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+  body.touch #touch{display:block;--u:clamp(44px,15.5vh,72px);font:bold 11px monospace;color:#fff}
+  #touch>*{position:fixed;box-sizing:border-box;touch-action:none}
+  #stick{left:calc(10px + env(safe-area-inset-left));bottom:calc(12px + env(safe-area-inset-bottom));width:calc(var(--u)*2.5);height:calc(var(--u)*2.5);border-radius:50%;background:#ffffff1c;border:2px solid #ffffff55}
+  #stick::before,#stick::after{content:'';position:absolute;background:#ffffff22;border-radius:6px}
+  #stick::before{left:38%;right:38%;top:8%;bottom:8%} #stick::after{top:38%;bottom:38%;left:8%;right:8%}
+  #knob{position:absolute;left:30%;top:30%;width:40%;height:40%;border-radius:50%;background:#ffffff66;border:2px solid #ffffff88;box-sizing:border-box;z-index:1}
+  #touch button{width:var(--u);height:var(--u);padding:0;margin:0;border-radius:50%;border:2px solid;background:#0006;color:#fff;font:bold calc(var(--u)*.36)/1 monospace;opacity:.6}
+  #touch button small{display:block;font-size:calc(var(--u)*.17);margin-top:2px;color:#fff}
+  #touch button.on{opacity:.95;background:#fff5}
+  #tA{color:#7dff5a!important;right:calc(10px + var(--u)*.95 + env(safe-area-inset-right));bottom:calc(10px + env(safe-area-inset-bottom))}
+  #tB{color:#ff6a5a!important;right:calc(10px + env(safe-area-inset-right));bottom:calc(10px + var(--u)*.9 + env(safe-area-inset-bottom))}
+  #tX{color:#6ab8ff!important;right:calc(10px + var(--u)*1.9 + env(safe-area-inset-right));bottom:calc(10px + var(--u)*.9 + env(safe-area-inset-bottom))}
+  #tY{color:#ffe23f!important;right:calc(10px + var(--u)*.95 + env(safe-area-inset-right));bottom:calc(10px + var(--u)*1.8 + env(safe-area-inset-bottom))}
+  #touch button.sm{width:40px;height:40px;border-radius:10px;border-color:#ffffff66;font-size:17px;top:calc(16vh + env(safe-area-inset-top))}
+  @media (max-aspect-ratio:3/2){#touch button.sm{top:calc(6px + env(safe-area-inset-top))}}
+  #tMenu{right:calc(8px + env(safe-area-inset-right))} #tMute{right:calc(54px + env(safe-area-inset-right))} #tFull{left:calc(8px + env(safe-area-inset-left))}
+  #touch #tName{width:auto;height:36px;border-radius:8px;padding:0 12px;font-size:13px;color:#ffe23f;opacity:.9;left:50%;transform:translateX(-50%);bottom:calc(6px + env(safe-area-inset-bottom))}
+  body.touch.portrait #touch{display:none}
+  body.touch.portrait #rotate{display:flex;position:fixed;inset:0;z-index:9;background:#07081a;color:#fff;flex-direction:column;align-items:center;justify-content:center;text-align:center;font:bold 16px/1.5 monospace;padding:24px;gap:22px}
+  #rotate b{color:#ffd23f;font-size:24px} #rotate i{width:54px;height:96px;border:4px solid #ffd23f;border-radius:10px;animation:turn 2.4s ease-in-out infinite}
+  #rotate button{font:bold 15px monospace;color:#111;background:#ffd23f;border:0;border-radius:8px;padding:12px 18px}
+  @keyframes turn{0%,25%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="touch">
+  <div id="stick"><div id="knob"></div></div>
+  <button id="tY" data-b="y">Y<small></small></button><button id="tX" data-b="x">X<small></small></button><button id="tB" data-b="b">B<small></small></button><button id="tA" data-b="a">A<small></small></button>
+  <button id="tMenu" class="sm" data-b="menu" aria-label="Pause">&#10074;&#10074;</button><button id="tMute" class="sm" data-b="view" aria-label="Mute">&#9835;</button>
+  <button id="tFull" class="sm" aria-label="Full screen">&#9974;</button><button id="tName">TYPE YER NAME</button>
+</div>
+<div id="rotate"><i></i><div><b>TURN YER PHONE ROON</b><br>Tam only works sideyways.</div><button id="rFull">GO FULL SCREEN</button></div>
 <script>
 "use strict";
 // =====================================================================
@@ -19,7 +52,7 @@ const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const W = 480, H = 270;
 cv.width = W; cv.height = H;
 function fit(){ const s = Math.min(innerWidth/W, innerHeight/H); cv.style.width = (W*s)+'px'; cv.style.height = (H*s)+'px'; }
-addEventListener('resize', fit); fit();
+addEventListener('resize', fit); addEventListener('orientationchange', () => setTimeout(fit,200)); fit();
 ctx.imageSmoothingEnabled = false;
 
 const FLOOR_TOP = 172, YMIN = 180, YMAX = 260, WORLD = 5600;
@@ -27,6 +60,9 @@ const rnd = (a,b) => a + Math.random()*(b-a);
 const pick = a => a[Math.floor(Math.random()*a.length)];
 const clamp = (v,a,b) => v<a?a:v>b?b:v;
 function hash(i){ let h = Math.imul(i ^ 0x5bd1e995, 0x27d4eb2d); h ^= h>>>15; h = Math.imul(h, 0x85ebca6b); h ^= h>>>13; return (h>>>0)/4294967296; }
+
+// Christmas decorations: on until the end o' 28 December 2026, then they come doon by themsels
+const XMAS = Date.now() < new Date(2026,11,29).getTime();
 
 // =====================================================================
 //  INPUT
@@ -36,14 +72,14 @@ addEventListener('keydown', e => {
   if (G.mode==='create' && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key==='Backspace' || (e.key.length===1 && !e.repeat))) typed.push(e.key);
   const k = e.key.toLowerCase();
   if (!keys[k]) pressed[k] = true;
-  padOn = false;
+  padOn = false; setTouch(false);
   keys[k] = true;
   if ([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(k)) e.preventDefault();
   audioInit();
 });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
-addEventListener('pointerdown', () => audioInit());
+for (const ev of ['pointerdown','pointerup','touchend']) addEventListener(ev, () => audioInit());   // phones only allow sound efter a finger lifts
 const held = (...ks) => ks.some(k => keys[k] || padHeld[k]);
 const hit  = (...ks) => ks.some(k => pressed[k]);
 const K_PUNCH = ['j','z'], K_JUMP = ['k','x',' '], K_SPEC = ['l','c'], K_TALK = ['e','enter'];
@@ -72,8 +108,63 @@ function readPads(){
   }
   return b;
 }
+
+// --- touch screens: an on-screen controller that feeds the same buttons as a real wan ---
+const $ = id => document.getElementById(id), touchHeld = {}, touchTap = {};
+let touchOn = false, portrait = false, touchLook = '';
+function setTouch(on){
+  if (on===touchOn) return;
+  touchOn = on; if (on) padOn = true;
+  document.body.classList.toggle('touch',on); releaseTouch(); checkRotate();
+}
+function releaseTouch(){ for (const k in touchHeld) delete touchHeld[k]; for (const k in touchTap) delete touchTap[k]; for (const e of document.querySelectorAll('#touch .on')) e.classList.remove('on'); $('knob').style.transform = ''; }
+function checkRotate(){ portrait = touchOn && innerHeight > innerWidth; document.body.classList.toggle('portrait',portrait); if (portrait) releaseTouch(); }
+addEventListener('resize', checkRotate);
+addEventListener('touchstart', () => setTouch(true), {passive:true});
+for (const el of document.querySelectorAll('#touch [data-b]')){
+  const k = el.dataset.b, up = () => { delete touchHeld[k]; el.classList.remove('on'); };
+  el.addEventListener('pointerdown', e => { e.preventDefault(); touchHeld[k] = touchTap[k] = true; el.classList.add('on'); });
+  for (const ev of ['pointerup','pointercancel','lostpointercapture']) el.addEventListener(ev, up);
+}
+{ const st = $('stick'); let id = null;
+  const move = e => {
+    const q = st.getBoundingClientRect(), rad = q.width/2; let x = (e.clientX-q.left-rad)/rad, y = (e.clientY-q.top-rad)/rad;
+    const m = Math.hypot(x,y); if (m>1){ x /= m; y /= m; }
+    $('knob').style.transform = `translate(${x*rad*.6}px,${y*rad*.6}px)`;
+    const on = {left:x<-.3,right:x>.3,up:y<-.35,down:y>.35};
+    if (G.mode!=='play' || G.shop || G.dlgQ.length){ if (Math.abs(x)>Math.abs(y)) on.up = on.down = false; else on.left = on.right = false; }   // menus: wan direction at a time
+    for (const k in on) if (on[k]){ if (!touchHeld[k]) touchTap[k] = true; touchHeld[k] = true; } else delete touchHeld[k];
+  };
+  const up = e => { if (e.pointerId!==id) return; id = null; for (const k of ['left','right','up','down']) delete touchHeld[k]; $('knob').style.transform = ''; };
+  st.addEventListener('pointerdown', e => { e.preventDefault(); id = e.pointerId; try { st.setPointerCapture(id); } catch(_){} move(e); });
+  st.addEventListener('pointermove', e => { if (e.pointerId===id) move(e); });
+  for (const ev of ['pointerup','pointercancel','lostpointercapture']) st.addEventListener(ev, up);
+}
+async function goFull(){   // Android can turn the screen itsel wance it's full screen
+  try { if (document.fullscreenElement){ await document.exitFullscreen(); return; } await document.documentElement.requestFullscreen({navigationUI:'hide'}); await screen.orientation.lock('landscape'); } catch(e){}
+}
+for (const id of ['tFull','rFull']){ if (!document.fullscreenEnabled) $(id).style.display = 'none'; $(id).addEventListener('click', goFull); }
+$('tName').addEventListener('click', () => {
+  const v = prompt('Whit\'s yer name?',CFG.name); releaseTouch(); if (v===null) return;
+  CFG.name = v.toUpperCase().replace(/[^\p{L} '-]/gu,'').trim().slice(0,NAME_MAX).trim() || 'TAM'; G.create.fresh = true;
+});
+for (const ev of ['contextmenu','gesturestart']) addEventListener(ev, e => { if (touchOn) e.preventDefault(); });
+addEventListener('blur', releaseTouch);
+document.addEventListener('visibilitychange', () => { releaseTouch(); if (touchOn && AC) document.hidden ? AC.suspend() : AC.resume(); });
+function touchLabels(){   // show only the buttons that dae somethin' the noo
+  const fight = G.mode==='play' && !G.dlgQ.length && !G.shop, naming = G.mode==='create' && G.create.row===0;
+  const L = fight ? {a:'JUMP',b:'BIRL',x:'PUNCH',y:'TALK'} : naming ? {a:'NEXT',b:'DEL',x:'ADD'} : {a:'OK'};
+  if (G.shop || G.mode==='about' || G.mode==='pause') L.b = 'BACK';
+  L.menu = G.mode==='play' && fight || G.mode==='pause'; L.name = naming;
+  const key = JSON.stringify(L); if (key===touchLook) return; touchLook = key;
+  for (const k of ['a','b','x','y']){ const el = $('t'+k.toUpperCase()); el.style.display = L[k] ? '' : 'none'; el.lastElementChild.textContent = L[k]||''; if (!L[k]){ delete touchHeld[k]; el.classList.remove('on'); } }
+  $('tMenu').style.display = L.menu ? '' : 'none'; $('tName').style.display = L.name ? '' : 'none';
+}
 function pollPads(now){
-  const b = readPads(), fighting = G.mode==='play' && !G.intro && !G.dlgQ.length && !G.shop;
+  const b = readPads();
+  if (touchOn && Object.keys(b).length) setTouch(false);   // picked up a real controller
+  if (touchOn){ Object.assign(b,touchHeld,touchTap); for (const k in touchTap) delete touchTap[k]; touchLabels(); }
+  const fighting = G.mode==='play' && !G.intro && !G.dlgQ.length && !G.shop;
   const naming = G.mode==='create' && G.create.row===0;
   const map = fighting ? {a:'k',x:'j',b:'l',y:'e',menu:'p'}
     : G.mode==='pause' ? {a:'enter',b:'p',menu:'p'}
@@ -100,7 +191,7 @@ addEventListener('gamepaddisconnected', () => { if (padOn && G.mode==='play') op
 let AC = null, master, musicG, noiseBuf, muted = false, track = null, step = 0, nextT = 0;
 const mtof = m => 440*Math.pow(2,(m-69)/12);
 function audioInit(){
-  if (AC){ if (AC.state === 'suspended') AC.resume(); return; }
+  if (AC){ if (AC.state !== 'running') AC.resume(); return; }
   try { AC = new (window.AudioContext||window.webkitAudioContext)(); } catch(e){ return; }
   master = AC.createGain(); master.gain.value = muted ? 0 : .5; master.connect(AC.destination);
   musicG = AC.createGain(); musicG.gain.value = .35; musicG.connect(master);
@@ -169,10 +260,13 @@ const MEL = [
   [[0,79,6],[6,77,2],[8,74,4],[12,70,4]], [[0,69,8],[8,73,4],[12,76,4]],
 ];
 const BASS2 = [38,0,50,38, 0,38,50,0, 38,0,50,38, 0,41,43,0, 34,0,46,34, 0,34,46,0, 36,0,48,36, 0,48,36,43];
+const CAROL = [[62,2],[67,2],[67,1],[69,1],[67,1],[66,1],[64,2],[64,2],[64,2],[69,2],[69,1],[71,1],[69,1],[67,1],[66,2],[62,2],[62,2],[71,2],[71,1],[72,1],[71,1],[69,1],[67,2],[64,2],[62,1],[62,1],[64,2],[69,2],[66,2],[67,4]];
+const CAROL_AT = {}; { let t = 0; for (const [m,l] of CAROL){ CAROL_AT[t] = [m,l]; t += l; } }   // 48 steps
+const CAROL_CH = [[43,59,62],[48,60,64],[45,61,64],[50,57,62],[47,59,63],[40,59,64],[50,60,66],[43,59,62]];
 function setTrack(t){ if (track === t) return; track = t; step = 0; if (AC) nextT = AC.currentTime + .08; }
 function sched(){
   if (!AC || !track) return;
-  const spb = track==='theme' ? 60/76/4 : 60/112/4;
+  const spb = track==='theme' ? 60/76/4 : track==='carol' ? 60/126/2 : 60/112/4;
   if (nextT < AC.currentTime) nextT = AC.currentTime + .05;
   while (nextT < AC.currentTime + .15){ playStep(step, nextT, spb); nextT += spb; step++; }
 }
@@ -188,6 +282,11 @@ function playStep(s,t,spb){
       if (i===8) nz(t,.5,.25,1400,musicG);
       if (i%4===2) nz(t,.05,.05,7000,musicG,'highpass');
     }
+  } else if (track === 'carol'){
+    const i = s%48, n = CAROL_AT[i], q = i-2;
+    if (n){ lead(t,mtof(n[0]+12),spb*n[1]*.95,.04); lead(t,mtof(n[0]),spb*n[1]*.95,.035); osc(t,mtof(n[0]+24),spb*2,'sine',.05,0,musicG); }
+    if (q>=0){ const ch = CAROL_CH[Math.floor(q/6)], b = q%6; if (b===0) osc(t,mtof(ch[0]),spb*5,'triangle',.16,0,musicG,.02); if (b===2||b===4) for (const c of ch.slice(1)) osc(t,mtof(c),spb*1.6,'triangle',.05,0,musicG); }
+    if (i%2===0) nz(t,.05,.05,7500,musicG,'highpass');
   } else if (track === 'street' || track === 'boss'){
     const i = s%32, bar = Math.floor(s/32);
     if (BASS2[i]){ osc(t,mtof(BASS2[i]),spb*1.6,'square',.045,0,musicG); osc(t,mtof(BASS2[i]),spb*1.8,'triangle',.12,0,musicG); }
@@ -270,6 +369,7 @@ const ROLES = {
     look:()=>({top:'#3a3a3a',bottom:'#2a2a2a',shoe:'#666',skin:'#e6d6c8',hat:'messy',hatCol:'#4a3a2a',coat:true}), lines:[]},
   kenny:{hp:999,immune:true,attitude:'neutral',names:['DJ KENNY'],
     look:()=>({top:'#b8b8e0',bottom:'#111',shoe:'#fff',skin:'#e8b48f',hat:'phones',shades:true,chain:true,collar:true}), lines:[]},
+  caroler:{hp:999,immune:true,attitude:'neutral',names:['CAROL'],look:()=>({top:'#444',bottom:'#222',shoe:'#222',skin:'#f1c9a5',hat:'santa'}), lines:[]},
   passenger:{hp:999,immune:true,attitude:'neutral',names:['PASSENGER'],
     look:()=>({top:'#444',bottom:'#222',shoe:'#222',skin:'#f1c9a5',hat:'buzz'}), lines:[]},
   bouncer:{hp:999,immune:true,attitude:'neutral',scale:1.35,names:['BIG DAVIE'],
@@ -370,6 +470,7 @@ function mkNPC(role,x,y,opt={}){
   const n = Object.assign({cls:'npc',role,R,x,y,z:0,vx:0,vz:0,face:-1,hp:R.hp,max:R.hp,state:'idle',t:0,cd:50,cd2:120,flash:0,inv:0,
     seed:Math.random(),anim:0,moving:false,scale:R.scale||1,name:pick(R.names),look:R.look(),attitude:R.attitude,
     home:x,talked:false,angry:false,sayCd:0},opt);
+  if (XMAS && !opt.look && ['ned','junkie','police'].includes(role) && Math.random()<.4) n.look.hat = 'santa';
   if (!R.immune) n.hp = n.max = Math.round(R.hp*DIFFS[CFG.diff].hp);
   G.npcs.push(n);
   return n;
@@ -391,6 +492,7 @@ function startGame(){
   mkNPC('junkie',3710,232,{attitude:'neutral',guard:null,face:-1});
   mkNPC('kenny',5300,200,{face:-1});
   mkNPC('bouncer',5450,190,{face:-1});
+  addChoir();
   setTrack('street');
   G.mins = 21*60;
   G.bikes = []; G.bikeT = 500;
@@ -438,6 +540,8 @@ function loadGame(){
     G.encState = ENCOUNTERS.map((_,i) => ({armed:!!d.enc[i].armed,cool:d.enc[i].cool,group:d.enc[i].group.map(k => ns[k])}));
     G.items = d.items.filter(i => ITEMS[i.kind]).map(i => ({cls:'item',x:i.x,y:i.y,z:0,kind:i.kind,t:0}));
     G.props.forEach((b,i) => { b.broken = !!d.broken[i]; });
+    G.npcs = G.npcs.filter(n => n.role!=='caroler'); addChoir();   // whitever the save says, the date decides
+    if (!XMAS) for (const n of G.npcs) if (n.look.hat==='santa') n.look.hat = 'buzz';
     G.camX = clamp(P.x-W/2,0,WORLD-W);
     if (Q.rabFight && !Q.rab){ G.boss = ns.find(n => n.role==='rab') || null; setTrack('boss'); if (!G.boss) Q.rabFight = false; }
     checkSlabs(P);   // if ye saved on a broken slab, dinnae trip on it right away
@@ -537,7 +641,29 @@ const TALK_SUB = {
   'NIGHT SHIFT NORMA'(n){ dlg(n.name,"Twelve hours in A&E on a Saturday, son. If Ah see you in there the night Ah'll batter ye masel. "+hint()); },
   'THE GOTH'(n){ dlg(n.name,pick(["The tunnel is dark. Like ma soul. ...This is ma stop, but.","Ah'm no' sad. This is jist ma face.","Neds got oan at the last stop. Keep yer back tae the wa'."])); },
 };
+const TREE_X = 815, CHOIR = [
+  {name:'CAROL',x:884,y:190,look:{top:'#b01c2c',bottom:'#2a2a3a',shoe:'#222',skin:'#f1c9a5',hat:'santa',coat:true}},
+  {name:'NOEL', x:904,y:186,look:{top:'#1c5a34',bottom:'#2a2a2a',shoe:'#222',skin:'#6a4229',hat:'bucket',hatCol:'#d8c8a0',coat:true}},
+  {name:'HOLLY',x:924,y:190,look:{top:'#2a4a9a',bottom:'#2a2a3a',shoe:'#5a3a1a',skin:'#c98e6a',hat:'scarf',hatCol:'#c02838',coat:true}},
+  {name:'WEE IVY',x:943,y:187,scale:.8,look:{top:'#c02838',bottom:'#1c5a34',shoe:'#fff',skin:'#f8dcc8',hat:'santa',coat:true}},
+];
+const CAROL_LINES = ["♪ We wish ye a merry Christmas ♪","♪ An' a happy Hogmanay ♪","♪ Gie us some tablet an' ginger ♪","♪ We'll no' go until we get some ♪","♪ Guid tidings we bring... ♪"];
+function addChoir(){ if (XMAS) for (const c of CHOIR) mkNPC('caroler',c.x,c.y,{name:c.name,look:c.look,scale:c.scale||1}); }
+function updateXmas(){
+  const near = Math.abs(P.x-912)<250;
+  if (track==='street' && near) setTrack('carol'); else if (track==='carol' && !near) setTrack('street');
+  if (!near) return;
+  if (G.t%26===0){ const c = pick(CHOIR); if (c.x>G.camX+20 && c.x<G.camX+W-20) part({type:'text',x:c.x+rnd(-4,10),y:c.y,z:42,vx:rnd(-.2,.2),text:pick(['♪','♫']),col:pick(['#ffe23f','#ff8a8a','#8aff9a','#fff']),life:50}); }
+  if (G.t%420===60){ const n = G.npcs.find(n => n.role==='caroler'); if (n) say(n,CAROL_LINES[Math.floor(G.t/420)%CAROL_LINES.length],170); }
+}
 const TALK = {
+  caroler(n){
+    dlg(n.name,pick(["Merry Christmas, Tam! We're singin' fur the hospice. Spare a quid?","Awright Tam! Ony requests? We know wan song.","Season's greetin's, son! Bung us a pound an' ye'll get a mince pie."]),[
+      {t:"Merry Christmas! Here's a quid.", cost:1, f:()=>{ G.money -= 1; P.hp = Math.min(P.max,P.hp+15); sfx.quest(); dlg(n.name,"God bless ye, son! Here, have a mince pie. (+15 health)"); }},
+      {t:"Ah'm skint, but ye sound brilliant.", f:()=>dlg(n.name,"Aw, that's awfy nice. Listen, on ye go: "+hint())},
+      {t:"Bah, humbug.", f:()=>dlg(n.name,"Santa heard that, ya wee nyaff.")},
+    ]);
+  },
   passenger(n){ TALK_SUB[n.name](n); },
   ned(n){
     if (n.guard){ dlg(n.name,"Stevie's no' wantin' tae talk tae ye. Beat it."); return; }
@@ -708,6 +834,7 @@ function doHit(src,t,dmg,kd){
       t.sayCd = 90; P.hitImmune = true;
       if (t.role==='police'){ G.heat += 4; say(t,"Assaultin' an officer? YE'RE LIFTED!",90); }
       else if (t.role==='wifey'){ G.heat += 2; say(t,"TAM! Ah'm tellin' yer MAW!",90); }
+      else if (t.role==='caroler') say(t,pick(["No' the choir, ya heathen!","That's you aff the nice list!","At CHRISTMAS?!"]),90);
       else if (t.role==='passenger') say(t,pick(["Haw! Ah'm jist tryin' tae get hame!","Is this normal tae you?!","Ah'm tellin' the driver!"]),90);
       else say(t,pick(["Hah. Cute.","Wis that a punch?","Dae that again. Go on."]),90);
     }
@@ -1270,6 +1397,7 @@ function updateWorld(){
   if (z !== G.zone){ G.zone = z; G.zoneT = 150; }
   if (G.zoneT > 0) G.zoneT--;
   updateEncounters();
+  if (XMAS) updateXmas();
 }
 
 // =====================================================================
@@ -1434,7 +1562,7 @@ function drawCreate(){
   txt(DIFFS[CFG.diff].d,340,193,'#bbc','center',7,null);
   const go = c.row===4;
   R(go?'#ffd23f':'#2a2e40',240,206,200,22); txt('GET AFF THE BUS',340,221,go?'#111':'#aab','center',11,null);
-  txt(c.row===0 ? btn('Type yer name    ENTER / ↓ next','←→ letter   X add   B delete   A next') : '↑↓ choose    ←→ change    '+btn('ENTER ','A ')+(go?'start':'next'),340,250,'#889','center',7,null);
+  txt(c.row===0 ? btn('Type yer name    ENTER / ↓ next',touchOn ? '' : '←→ letter   X add   B delete   A next') : '↑↓ choose    ←→ change    '+btn('ENTER ','A ')+(go?'start':'next'),340,250,'#889','center',7,null);
   if (muted) txt('MUTED',W-6,H-4,'#888','right',7);
 }
 
@@ -1794,6 +1922,36 @@ function ornateLamp(x,i){
   R(bc,x+4,78,10,30); R('#ffffff55',x+4,78,10,1); R('#ffffff99',x+6,96,6,1); R('#ffffff99',x+6,99,6,1);
   ctx.save(); ctx.globalAlpha = .18; ell(x+2,FLOOR_TOP+30,44,13,'#bcd8ff'); ctx.restore();
 }
+// --- Christmas ---
+const BULBS = ['#ff3a3a','#ffe23f','#4aff6a','#4ab8ff','#ff7ae0'];
+function fairyLights(X,x0,x1,y,span,sag){   // X: screen x o' x0
+  ctx.strokeStyle = '#0c1a10'; ctx.lineWidth = 1; ctx.beginPath(); let first = true;
+  const at = x => y + Math.sin(mod(x,span)/span*Math.PI)*sag, a = Math.max(x0,x0-X-10), b = Math.min(x1,x0-X+W+10);
+  for (let x=Math.floor(a/4)*4;x<=b;x+=4){ if (first) ctx.moveTo(x-x0+X,at(x)); else ctx.lineTo(x-x0+X,at(x)); first = false; } ctx.stroke();
+  for (let i=Math.ceil(a/10);i*10<=b;i++){ const on = (Math.floor(G.t/22)+i)%3, sx = Math.round(i*10-x0+X), sy = Math.round(at(i*10)), c = BULBS[mod(i,5)]; if (on) R(c+'44',sx-2,sy-1,5,6); R(on?c:shd(c,.45),sx-1,sy,3,4); }
+}
+function snowCap(x,y,w){ R('#f2f7ff',x,y-3,w,4); R('#cfdcf0',x,y+1,w,1); for (let i=0;i<w/7;i++) R('#f2f7ff',x+i*7+1,y+1,4,1+Math.floor(hash(i+w)*4)); }
+function wreath(x,y){ ell(x,y,7,7,'#14401f'); ell(x,y,6,6,'#2a7a3a'); ell(x,y,3,3,'#101010'); for (let k=0;k<5;k++) R(k%2?'#ffe23f':'#ff4a4a',Math.round(x+Math.cos(k*1.26)*5)-1,Math.round(y+Math.sin(k*1.26)*5)-1,2,2); R('#d0202a',x-3,y+5,6,3); }
+function drawSnow(){ for (const f of rain){ const x = mod(f.x+Math.sin(G.t*.02+f.l*9)*12+f.y*.2,W), y = mod(f.y*.25+G.t*f.s*.14+f.l*40,H); R(f.s>5.5?'#ffffff':'#dfe8ffaa',x,y,f.s>5.5?2:1,f.s>5.5?2:1); } }
+function drawTree(x){
+  if (x<-90 || x>W+90) return;
+  glow(x,120,100,'rgba(255,220,120,.22)'); ell(x,181,56,7,'#0005');
+  R('#4a2e1a',x-6,158,12,16); poly('#a01c28',[x-18,164,x+18,164,x+14,182,x-14,182]); R('#ffd23f',x-17,168,34,3);
+  const T = [[54,96,20],[72,118,31],[92,140,41],[114,164,50]];
+  for (let i=3;i>=0;i--){ const [a,b,w] = T[i];
+    poly('#0b2a14',[x,a-2,x+w+2,b+2,x-w-2,b+2]); poly('#1c6a30',[x,a,x+w,b,x-w,b]); poly('#134c22',[x,a,x-w*.25,b,x-w,b]); poly('#2a8a42',[x+1,a+4,x+w*.75,b-1,x+w*.4,b-1]);
+    for (let k=-w+4;k<w-3;k+=9) R('#eef5ff',x+k,b-1,6,2); }
+  for (let i=0;i<4;i++){ const [a,b,w] = T[i]; for (let k=0;k<4+i*2;k++){ const f = (k+.5)/(4+i*2)*2-1, bx = Math.round(x+f*w*.78), by = Math.round(b-7-(1-Math.abs(f))*5-(k%2)*6), on = (Math.floor(G.t/24)+k+i)%3, c = BULBS[(k+i*2)%5]; if (on) R(c+'55',bx-2,by-2,6,6); R(on?c:shd(c,.5),bx-1,by-1,4,4); R('#fff',bx,by-1,1,1); } }
+  const q = 7+Math.sin(G.t*.1); glow(x,50,26,'rgba(255,240,140,.6)'); const pts = []; for (let k=0;k<10;k++){ const a = -Math.PI/2+k*Math.PI/5, d = k%2 ? q*.45 : q; pts.push(x+Math.cos(a)*d,50+Math.sin(a)*d); } poly('#ffe23f',pts);
+  for (const [dx,w,h,c,d] of [[-46,16,12,'#2a5ad0','#ffe23f'],[-30,11,9,'#e83a8a','#fff'],[24,15,14,'#d0202a','#fff'],[40,12,9,'#2a9a4a','#ffe23f']]){ R('#0006',x+dx-1,183-h,w+2,h+1); R(c,x+dx,182-h,w,h); R(d,x+dx+w/2-1,182-h,2,h); R(d,x+dx,182-h/2-1,w,2); R(d,x+dx+w/2-3,180-h,6,2); }
+}
+function drawXmas(cx){
+  for (const z of ZONES) if (z.theme!=='bridge') fairyLights(z.x0-cx,z.x0,z.x1,z.theme==='busstation'?72:70,96,11);
+  for (let i=Math.floor(cx/16);i<=(cx+W)/16;i++) if (i*16>=1000 && zoneAt(i*16).theme!=='bridge'){ const h = hash(i*5); R('#eaf1fc',i*16-cx,FLOOR_TOP-1,17,2+h*4); if (h>.7) ell(i*16-cx,186+h*70*hash(i),8+h*8,2,'#eaf1fc55'); }
+  for (const s of SHOPS){ const x = Math.round(s.x-cx); if (x<-70||x>W+70) continue; snowCap(x-58,104,116); fairyLights(x-56,0,112,123,28,3); wreath(x-35,146); wreath(x+35,146); }
+  for (const t of STATIONS){ const x = Math.round(t.x-cx); if (x>-70&&x<W+70){ snowCap(x-60,106,120); wreath(x,129); } }
+  drawTree(TREE_X-cx);
+}
 // ye can go in here: lit door, OPEN sign, a mat an' a bouncin' arrow
 function drawShopMarker(s,cx){
   const x = Math.round(s.x-cx); if (x<-60||x>W+60) return;
@@ -2020,6 +2178,7 @@ function drawFigure(o,sx,sy,pose,ph,L,face,weapon){
     case 'cap': A(hc,-5,hy-3,10,4); A(hc,4,hy,5,1); A(Lt(hc),-3,hy-3,4,1,1); A(D(hc),-5,hy,10,1,1); A(hair,-4,hy+1,1,3,1); break;
     case 'bucket': A(hc,-4,hy-4,9,4); A(hc,-7,hy-1,15,2); A(D(hc),-4,hy-1,9,1,1); A(Lt(hc),-2,hy-4,4,1,1); A(D(hc),-7,hy,15,1,1); A(D(hc),0,hy-3,1,2,1); break;
     case 'tammy': A(hc,-7,hy-4,14,4); A(Lt(hc),-4,hy-4,6,1,1); A('#c02838',-5,hy,10,1,1); A('#d83040',-1,hy-7,3,3); A(hair,-4,hy+1,1,3,1); break;
+    case 'santa': A('#c81e2a',-5,hy-4,10,4); A('#c81e2a',-8,hy-5,6,3); A('#8a1018',-8,hy-3,3,1,1); A('#fff',-6,hy-1,12,2); A('#fff',-10,hy-3,3,3); A(hair,-4,hy+1,1,3,1); break;
     case 'police': A('#111',-5,hy-3,10,3); A('#111',3,hy,6,1); for (let k=0;k<5;k++) A(k%2?'#fff':'#111',-5+k*2,hy,2,1,1); A('#c9c9c9',-1,hy-3,2,2,1); break;
     case 'scarf': A(hc,-5,hy-2,10,4); A(hc,-6,hy,3,9); A(D(hc),-6,hy+2,3,1,1); A(Lt(hc),-2,hy-2,3,1,1); break;
     case 'phones': A(hair,-4,hy-1,9,3); A('#111',-5,hy+9,9,2); A(flat?'#111':'#c33',-6,hy+8,2,3,1); break;
@@ -2118,6 +2277,7 @@ function drawObj(o){
   let ox = 0;
   if ((o.role==='junkie'||o.role==='spider') && o.state==='idle') ox = Math.sin(G.t*.04+o.seed*6)*1.5;
   drawFigure(o,sx+ox,sy,poseOf(o),o.anim,L,face,o.weapon?o.weapon.kind:null);
+  if (o.role==='caroler'){ const q = o.scale||1, bx = Math.round(sx+face*7*q)-4, by = Math.round(sy-24*q); R('#111',bx-1,by-1,10,8); R('#fff',bx,by,8,6); R('#888',bx+1,by+1,6,1); R('#888',bx+1,by+3,5,1); if ((G.t>>4)%2) R('#4a1010',Math.round(sx+face*4*q)-1,Math.round(sy-32*q),2,2); }
   if (o.cls==='npc' && o.attitude==='hostile' && o.state!=='dying' && o.state!=='down' && !o.R.boss){
     R(o.wary?'#7ab8ff':'#ff3030',Math.round(sx)-1,Math.round(sy-48*(o.scale||1)),2,2);
   }
@@ -2203,6 +2363,7 @@ function drawParticles(){
   }
 }
 function drawRain(col){
+  if (XMAS && !col){ drawSnow(); return; }
   ctx.strokeStyle = col || 'rgba(150,170,220,.4)'; ctx.lineWidth = 1; ctx.beginPath();
   for (const r of rain){ ctx.moveTo(r.x,r.y); ctx.lineTo(r.x+r.l*.3,r.y-r.l); }
   ctx.stroke();
@@ -2261,7 +2422,7 @@ function drawDialog(){
   const full = n >= d.text.length;
   const ch = d.choices && full ? d.choices.length : 0;
   const h = 16 + Math.max(2,lines.length)*10 + ch*11 + (d.who?10:0);
-  const y0 = H - h - 6;
+  const y0 = touchOn ? 44 : H - h - 6;   // up the top on phones, clear o' yer thumbs
   R('#000000dd',14,y0,W-28,h); R('#ffd23f',14,y0,W-28,1); R('#ffd23f',14,y0+h-1,W-28,1);
   let y = y0 + 12;
   if (d.who){ txt(d.who,24,y,d.who===P.name?'#7df':'#ff7a5a','left',8); y += 10; }
@@ -2285,6 +2446,7 @@ function drawShop(){
     for (let k=0;k<16;k++) if (hash(r*31+k+s.x)>.2) R(['#d33','#3a3','#33d','#dd3','#3dd','#d3d','#f80','#fff'][Math.floor(hash(r*7+k*3+s.x)*8)],14+k*16,40+r*34-12-((k%3)*2),12,12+((k%3)*2));
   }
   R(s.sign,0,0,W,20); txt(s.name,W/2,14,'#fff','center',12,'#000');
+  if (XMAS) fairyLights(0,0,W,20,60,6);
   drawFigure({scale:2.2},150,215,'idle',0,s.klook,1,null);
   R('#6a4a30',20,200,270,70); R('#8a6a48',20,200,270,5);
   if (s.id==='chippy'){ R('#ccc',40,186,60,14); R('#e8b040',44,188,52,8); }
@@ -2319,9 +2481,10 @@ function drawSlab(b){
 function drawWorld(){
   ctx.save();
   if (G.shake > 0) ctx.translate(Math.round(rnd(-G.shake,G.shake)), Math.round(rnd(-G.shake,G.shake)));
-  if (!G.sub) drawBG(G.camX);
+  if (!G.sub){ drawBG(G.camX); if (XMAS) drawXmas(G.camX); }
   else if (areaOf(P.x)===PLAT) drawPlatform(G.camX);
   else { if (G.sub.t<RIDE-60 && (G.t>>2)%9===0) ctx.translate(0,1); drawCarriage(G.camX); }
+  if (XMAS && G.sub) fairyLights(areaOf(P.x).x0-G.camX,areaOf(P.x).x0,areaOf(P.x).x1,areaOf(P.x)===PLAT?64:66,areaOf(P.x)===PLAT?90:60,5);
   if (G.intro) drawBus(G.intro.bus);
   for (const b of SLABS) drawSlab(b);
   for (const b of G.splats){
@@ -2571,6 +2734,7 @@ function drawAbout(){
 function drawSplash(){
   R('#000',0,0,W,H);
   for (let i=0;i<120;i++) R('#ffffff18',(Math.random()*W)|0,(Math.random()*H)|0,1,1);
+  if (XMAS){ drawSnow(); fairyLights(0,0,W,3,60,7); txt('MERRY CHRISTMAS FAE GLESGA',W/2,42,(G.t>>5)%2?'#ff5a5a':'#5aff7a','center',10,null); }
   txt('LENNOX PRODUCTIONS PRESENTS',W/2,62,'#6a5e4a','center',8,null,'Georgia, serif');
   txt('TAM',W/2,110,'#e8dcc0','center',40,'#000','Georgia, serif');
   txt('SATURDAY NIGHT IN GLESGA',W/2,130,'#8a7a60','center',9,null,'Georgia, serif');
@@ -2580,7 +2744,7 @@ function drawSplash(){
     'STICK / D-PAD move     X punch     A jump (X in air = kick)',
     'B birlie special (costs health)     Y talk, enter shops',
     'Talk afore ye fight. Folk know things. The polis are watchin\'.',
-    'MENU pause, save     VIEW mute',
+    touchOn ? '❚❚ pause, save     ♫ mute' : 'MENU pause, save     VIEW mute',
   ] : [
     'ARROWS / WASD move     Z / J punch     X / K / SPACE jump (Z in air = kick)',
     'C / L birlie special (costs health)     E / ENTER talk, enter shops',
@@ -2619,11 +2783,13 @@ let acc = 0, last = performance.now();
 const DT = 1000/60;
 function frame(now){
   acc += Math.min(100, now-last); last = now;
+  if (portrait){ acc = 0; requestAnimationFrame(frame); return; }   // haud everythin' till the phone's turned
   pollPads(now);
   while (acc >= DT){ update(); acc -= DT; }
   draw();
   requestAnimationFrame(frame);
 }
+if (matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints>0) setTouch(true);
 requestAnimationFrame(frame);
 </script>
 </body>
