@@ -76,9 +76,9 @@ function pollPads(now){
   const b = readPads(), fighting = G.mode==='play' && !G.intro && !G.dlgQ.length && !G.shop;
   const naming = G.mode==='create' && G.create.row===0;
   const map = fighting ? {a:'k',x:'j',b:'l',y:'e',menu:'p'}
-    : G.mode==='pause' ? {a:'p',b:'p',menu:'p'}
+    : G.mode==='pause' ? {a:'enter',b:'p',menu:'p'}
     : naming ? {a:'enter',menu:'enter',x:'padadd',b:'paddel'}
-    : {a:'enter',x:'enter',menu:'enter',b:G.shop?'escape':null};
+    : {a:'enter',x:'enter',menu:'enter',b:G.shop||G.mode==='about'?'escape':null};
   map.view = 'm';
   for (const d of ['left','right','up','down']) map[d] = 'arrow'+d;
   if (naming){ map.left = 'padprev'; map.right = 'padnext'; }
@@ -92,7 +92,7 @@ function pollPads(now){
   for (const d of ['left','right','up','down']) padHeld['arrow'+d] = !!b[d];
   padPrev = b;
 }
-addEventListener('gamepaddisconnected', () => { if (padOn && G.mode==='play') G.mode = 'pause'; });
+addEventListener('gamepaddisconnected', () => { if (padOn && G.mode==='play') openPause(); });
 
 // =====================================================================
 //  AUDIO
@@ -224,11 +224,12 @@ const DIFFS = [   // dmg: damage the player takes, hp: enemy health, cd: gap bet
 ];
 const NAME_MAX = 10;
 const CFG = {name:'TAM',style:0,skin:1,diff:1};
-try {
-  const c = JSON.parse(localStorage.getItem('tam.character')) || {}, idx = (v,list,d) => Number.isInteger(v) && list[v] ? v : d;
+function applyCfg(c){
+  const idx = (v,list,d) => Number.isInteger(v) && list[v] ? v : d;
   if (typeof c.name==='string') CFG.name = c.name.toUpperCase().replace(/[^\p{L} '-]/gu,'').slice(0,NAME_MAX).trim() || 'TAM';
   CFG.style = idx(c.style,STYLES,0); CFG.skin = idx(c.skin,SKINS,1); CFG.diff = idx(c.diff,DIFFS,1);
-} catch(e){}
+}
+try { applyCfg(JSON.parse(localStorage.getItem('tam.character')) || {}); } catch(e){}
 function saveCfg(){ try { localStorage.setItem('tam.character', JSON.stringify(CFG)); } catch(e){} }
 function heroLook(shirt){
   const L = Object.assign({skin:SKINS[CFG.skin]}, STYLES[CFG.style].look);
@@ -269,6 +270,8 @@ const ROLES = {
     look:()=>({top:'#3a3a3a',bottom:'#2a2a2a',shoe:'#666',skin:'#e6d6c8',hat:'messy',hatCol:'#4a3a2a',coat:true}), lines:[]},
   kenny:{hp:999,immune:true,attitude:'neutral',names:['DJ KENNY'],
     look:()=>({top:'#b8b8e0',bottom:'#111',shoe:'#fff',skin:'#e8b48f',hat:'phones',shades:true,chain:true,collar:true}), lines:[]},
+  passenger:{hp:999,immune:true,attitude:'neutral',names:['PASSENGER'],
+    look:()=>({top:'#444',bottom:'#222',shoe:'#222',skin:'#f1c9a5',hat:'buzz'}), lines:[]},
   bouncer:{hp:999,immune:true,attitude:'neutral',scale:1.35,names:['BIG DAVIE'],
     look:()=>({top:'#141414',bottom:'#141414',shoe:'#000',skin:'#e9b896',hat:'bald',shades:true,suit:true}), lines:[]},
   rab:{hp:200,spd:.85,dmg:13,reach:28,wind:20,attitude:'hostile',story:true,boss:true,armor:true,kd:true,scale:1.45,names:['BIG RAB'],
@@ -286,7 +289,16 @@ const ZONES = [
   {x0:3100,x1:4000,theme:'bridge',name:"ARGYLE ST - HIELANMAN'S UMBRELLA",floor:'#3a3b3e'},
   {x0:4000,x1:5600,theme:'sauchiehall',name:'SAUCHIEHALL STREET',floor:'#2a3042'},
 ];
-const zoneAt = x => ZONES.find(z => x>=z.x0 && x<z.x1) || ZONES[ZONES.length-1];
+// the subway sits well past the end o' the street, so the same walkin', talkin' an' fightin' code works doon there
+const STREET = {x0:0,x1:WORLD}, PLAT = {x0:6400,x1:7120,theme:'platform',name:'',floor:'#6c7078'}, CAR = {x0:7800,x1:8520,theme:'carriage',name:'THE SUBWAY',floor:'#3a3d44'};
+const areaOf = x => x<6000 ? STREET : x<7460 ? PLAT : CAR;
+const zoneAt = x => ZONES.find(z => x>=z.x0 && x<z.x1) || (x<6000 ? ZONES[ZONES.length-1] : areaOf(x));
+const STATIONS = [{x:1310,name:'BUCHANAN STREET'},{x:5160,name:'COWCADDENS'}];   // the second wan's by Club Gallus
+const nearStation = x => STATIONS.some(t => Math.abs(t.x-x)<70);
+const DOORS = [180,540];                                    // measured fae the start o' the platform an' the carriage
+const BENCHES = [[40,150],[210,350],[370,510],[570,680]];
+const SEATS = [60,84,108,132,228,252,276,300,324,388,412,436,460,484,590,614,638,662];
+const CAR_YMIN = 192, SEAT_Y = 186, RIDE = 1800;            // RIDE: 30 seconds between stops
 
 const SHOPS = [
   {id:'mini',x:1450,name:'MINI MARKET',sign:'#1a6a3a',wall:'#d8d0b8',keeper:'BASHIR',klook:{top:'#3a6ad8',bottom:'#222',shoe:'#222',skin:'#a8724a',hat:'buzz',collar:true},
@@ -342,7 +354,7 @@ const G = {mode:'splash',t:0,camX:0,npcs:[],items:[],props:[],parts:[],bubbles:[
   shake:0,hitstop:0,lastFoe:null,lastFoeT:0,money:0,heat:0,chasing:false,zone:null,zoneT:0,credT:0,endT:0,overT:0,
   encState:[],flash:null,splats:[]};
 
-function newQuest(){ return {stevie:false,vape:false,metBouncer:false,metKenny:false,phone:false,onList:false,shirt:false,rabFight:false,rab:false,wifey:false}; }
+function newQuest(){ return {stevie:false,vape:false,metBouncer:false,metKenny:false,phone:false,onList:false,shirt:false,rabFight:false,rab:false,wifey:false,wullie:false}; }
 function newPlayer(){
   return {cls:'player',x:200,y:215,z:0,vx:0,vz:0,face:1,hp:100,max:100,state:'idle',t:0,anim:0,combo:0,comboT:0,
     lastLanded:false,inv:0,weapon:null,look:heroLook(),scale:1,name:CFG.name,kickHit:[],specHit:[],flash:0,hidden:false};
@@ -364,7 +376,7 @@ function mkNPC(role,x,y,opt={}){
 }
 function startGame(){
   P = newPlayer(); Q = newQuest();
-  Object.assign(G,{intro:null,npcs:[],items:[],parts:[],splats:[],bubbles:[],dlgQ:[],shop:null,money:0,heat:0,chasing:false,camX:0,zone:null,lastFoe:null,lastFoeT:0,mode:'play',hitstop:0,rollT:0,devT:0});
+  Object.assign(G,{intro:null,npcs:[],items:[],parts:[],splats:[],bubbles:[],dlgQ:[],shop:null,money:0,heat:0,chasing:false,camX:0,zone:null,lastFoe:null,lastFoeT:0,mode:'play',hitstop:0,rollT:0,devT:0,boss:null,zoneT:0,sub:null});
   for (const b of SLABS) b.on = false;
   G.props = BINS.map(b => ({cls:'prop',isProp:true,x:b.x,y:b.y,z:0,drop:b.drop,broken:false}));
   G.encState = ENCOUNTERS.map(() => ({armed:true,cool:0,group:[]}));
@@ -387,6 +399,75 @@ function startGame(){
 }
 
 // =====================================================================
+//  SAVE & RESUME (wan save, kept in this browser)
+// =====================================================================
+const SAVE_KEY = 'tam.save', SAVE_VER = 1;
+const NPC_KEEP = ['role','x','y','face','hp','max','name','look','attitude','home','seed','patrol','talked','angry','returned','fleeAfter','awayT','leaveT','weapon'];
+let SAVED = null;   // whit's in storage, fur the title screen
+try { const d = JSON.parse(localStorage.getItem(SAVE_KEY)); if (d && d.v===SAVE_VER && d.p && d.cfg) SAVED = d; } catch(e){}
+function clearSave(){ SAVED = null; try { localStorage.removeItem(SAVE_KEY); } catch(e){} }
+function saveGame(){
+  const ns = G.npcs.filter(n => !n.gone && n.state!=='dying' && areaOf(n.x)===STREET), at = G.sub ? {x:STATIONS[G.sub.from].x,y:200} : P;   // saved doon the subway? resume at the station ye went in
+  const d = {v:SAVE_VER, cfg:Object.assign({},CFG), q:Q, money:G.money, heat:G.heat, mins:G.mins,
+    p:{x:at.x,y:at.y,face:P.face,hp:P.hp,weapon:P.weapon},
+    npcs: ns.map(n => {
+      const o = {}; for (const k of NPC_KEEP) if (n[k]!==undefined) o[k] = n[k];
+      if (n.guard!==undefined) o.guard = n.guard ? ns.indexOf(n.guard) : null;
+      o.state = n.hp<=0 ? 'down' : ['beaten','away','leave','flee','enter'].includes(n.state) ? n.state : 'idle';
+      return o;
+    }),
+    enc: G.encState.map(e => ({armed:e.armed,cool:e.cool,group:e.group.map(n => ns.indexOf(n)).filter(i => i>=0)})),
+    items: G.items.filter(i => areaOf(i.x)===STREET).map(i => ({kind:i.kind,x:i.x,y:i.y})), broken: G.props.map(b => b.broken)};
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(d)); } catch(e){ return false; }
+  SAVED = JSON.parse(JSON.stringify(d)); return true;
+}
+function loadGame(){
+  const old = Object.assign({},CFG);
+  try {
+    const d = JSON.parse(JSON.stringify(SAVED));
+    applyCfg(d.cfg); startGame();
+    G.intro = null; P.hidden = false;
+    for (const k in Q) Q[k] = !!d.q[k];
+    G.money = +d.money||0; G.heat = +d.heat||0; G.mins = +d.mins||1260;
+    P.x = clamp(+d.p.x||200,12,WORLD-12); P.y = clamp(+d.p.y||215,YMIN,YMAX); P.face = d.p.face<0?-1:1; P.hp = clamp(+d.p.hp||1,1,P.max);
+    P.weapon = d.p.weapon && WEAPONS[d.p.weapon.kind] ? d.p.weapon : null;
+    P.look = heroLook(Q.shirt); P.inv = 90;   // a wee moment tae get yer bearin's
+    G.npcs = [];
+    const ns = d.npcs.map(o => { const n = mkNPC(o.role,o.x,o.y); Object.assign(n,o); if (n.state==='down') Object.assign(n,{t:46,bounced:true}); return n; });
+    for (const n of ns) if (typeof n.guard==='number') n.guard = ns[n.guard] || null;
+    G.encState = ENCOUNTERS.map((_,i) => ({armed:!!d.enc[i].armed,cool:d.enc[i].cool,group:d.enc[i].group.map(k => ns[k])}));
+    G.items = d.items.filter(i => ITEMS[i.kind]).map(i => ({cls:'item',x:i.x,y:i.y,z:0,kind:i.kind,t:0}));
+    G.props.forEach((b,i) => { b.broken = !!d.broken[i]; });
+    G.camX = clamp(P.x-W/2,0,WORLD-W);
+    if (Q.rabFight && !Q.rab){ G.boss = ns.find(n => n.role==='rab') || null; setTrack('boss'); if (!G.boss) Q.rabFight = false; }
+    checkSlabs(P);   // if ye saved on a broken slab, dinnae trip on it right away
+    return true;
+  } catch(e){   // damaged save: bin it an' stay on the title screen
+    clearSave(); Object.assign(CFG,old); G.mode = 'splash'; G.notice = "That save's burst. Start a new night."; setTrack(null); return false;
+  }
+}
+function openPause(){ G.mode = 'pause'; G.pauseSel = 0; G.pauseMsg = null; }
+function updatePause(){
+  if (hit('p','escape')){ G.mode = 'play'; return; }
+  if (hit('arrowup','w','arrowdown','s')){ G.pauseSel = 1-G.pauseSel; sfx.blip(); }
+  if (!hit(...K_OK)) return;
+  if (G.pauseSel===0){ G.mode = 'play'; return; }
+  if (saveGame()){ G.mode = 'splash'; G.splashSel = 0; G.notice = 'Game saved on this browser. See ye efter!'; setTrack(null); sfx.door(); }
+  else G.pauseMsg = "Cannae save: this browser's blockin' storage.";
+}
+const splashMenu = () => (SAVED ? ['CONTINUE'] : []).concat('NEW GAME','ABOOT THE FULL GAME');
+function updateSplash(){
+  const m = splashMenu(), d = (hit('arrowdown','s')?1:0) - (hit('arrowup','w')?1:0);
+  if (d){ G.splashSel = ((G.splashSel||0)+d+m.length)%m.length; sfx.blip(); }
+  if (!hit('enter',' ',...K_PUNCH)) return;
+  G.notice = null;
+  const c = m[G.splashSel||0];
+  if (c==='CONTINUE') loadGame();
+  else if (c==='NEW GAME'){ G.mode = 'credits'; G.credT = 0; setTrack('theme'); }
+  else { G.mode = 'about'; sfx.door(); }
+}
+
+// =====================================================================
 //  QUESTS & TALK
 // =====================================================================
 function objectives(){
@@ -406,7 +487,7 @@ function objectives(){
 function hint(){
   if (!Q.stevie) return "Wee Stevie? Saw him skulkin' aboot George Square, hidin' behind wan o' they statues. Hidin' fae you, Ah'd say.";
   if (!Q.vape) return "Want a vape? Cloud Nine, up Sauchiehall Street. Blueberry Ice is a tenner.";
-  if (!Q.metBouncer) return "Club Gallus? Doon Buchanan Street, past George Square, under the Hielanman's Umbrella an' right up the end o' Sauchiehall Street.";
+  if (!Q.metBouncer) return "Club Gallus? Get the subway tae Cowcaddens, or walk: doon Buchanan Street, past George Square, under the Hielanman's Umbrella an' right up the end o' Sauchiehall Street.";
   if (!Q.onList && !Q.metKenny) return "Guest list? That's DJ Kenny. He's ootside the club, posin'.";
   if (!Q.onList && !Q.phone) return "A fancy phone? A junkie cawd Spider wis flashin' wan aboot under the Hielanman's Umbrella.";
   if (!Q.shirt) return "Shirt wi' a collar? The charity shop on Buchanan Street. Fiver, tops.";
@@ -427,7 +508,37 @@ function talkTo(n){
   n.face = P.x>n.x?1:-1; P.face = -n.face;
   const fn = TALK[n.role]; if (fn) fn(n);
 }
+const PASSENGERS = [
+  {name:'AULD WULLIE', look:{top:'#4a4a3a',bottom:'#3a3a3a',shoe:'#222',skin:'#f0d0b8',hat:'cap',hatCol:'#6a6a5a',coat:true}},
+  {name:'HEN PARTY MAGS', look:{top:'#ff5ab0',bottom:'#222',shoe:'#e8c040',skin:'#e8b48f',hat:'bighair',hatCol:'#c84a2a',sash:true}},
+  {name:"BUSKIN' BRIAN", look:{top:'#7a4a2a',bottom:'#2f4a78',shoe:'#5a3a1a',skin:'#c98e6a',hat:'messy',hatCol:'#2a1a10'}},
+  {name:'PRIYA', look:{top:'#2a6a6a',bottom:'#22262e',shoe:'#fff',skin:'#a8724a',hat:'phones',hair:'#17100c'}},
+  {name:'NIGHT SHIFT NORMA', look:{top:'#3a7ac8',bottom:'#3a7ac8',shoe:'#fff',skin:'#8a5a3a',hat:'scarf',hatCol:'#e8e0c8'}},
+  {name:'THE GOTH', look:{top:'#141418',bottom:'#141418',shoe:'#000',skin:'#f8e8e0',hat:'messy',hatCol:'#3a1a5a',coat:true}},
+];
+const TALK_SUB = {
+  'AULD WULLIE'(n){
+    if (Q.wullie){ dlg(n.name,"The Clockwork Orange, we cawd it. Roon an' roon. Like ma life, son."); return; }
+    dlg(n.name,"Ah've been oan this train since hauf four. Keep missin' ma stop.",[
+      {t:"Whit stop ye efter? Ah'll gie ye a shout.", f:()=>{ Q.wullie = true; G.money += 2; sfx.coin(); dlg(n.name,"Yer a gent. Here's two quid. Dinnae tell the wife."); }},
+      {t:"It's a circle, pal. Jist wait.", f:()=>dlg(n.name,"...Ye know, that's the wisest thing Ah've heard aw day.")},
+    ]); },
+  'HEN PARTY MAGS'(n){
+    dlg(n.name,"WOOOO! It's ma sister's hen night an' Ah've loast every wan o' them!",[
+      {t:"Try Club Gallus. Everybody ends up there.", f:()=>dlg(n.name,"Club Gallus! Aye! Next stop? YA DANCER! Mind, they're fussy: ye need a shirt wi' a collar.")},
+      {t:"Have ye tried phonin' them?", f:()=>dlg(n.name,"Ma phone's in ma ither bag. The bag's wi' them. It's a whole thing.")},
+    ]); },
+  "BUSKIN' BRIAN"(n){
+    dlg(n.name,"Wan song, wan quid. Ah only know the wan song.",[
+      {t:"Go on then.", cost:1, f:()=>{ G.money -= 1; P.hp = Math.min(P.max,P.hp+15); sfx.quest(); dlg('',"(It's actually pretty good. +15 health.)"); }},
+      {t:"Ah'm awright, pal.", f:()=>dlg(n.name,"Everybody's a critic.")},
+    ]); },
+  'PRIYA'(n){ dlg(n.name,"(She takes wan earphone oot.) ...Aye? Oh, right. "+hint()); },
+  'NIGHT SHIFT NORMA'(n){ dlg(n.name,"Twelve hours in A&E on a Saturday, son. If Ah see you in there the night Ah'll batter ye masel. "+hint()); },
+  'THE GOTH'(n){ dlg(n.name,pick(["The tunnel is dark. Like ma soul. ...This is ma stop, but.","Ah'm no' sad. This is jist ma face.","Neds got oan at the last stop. Keep yer back tae the wa'."])); },
+};
 const TALK = {
+  passenger(n){ TALK_SUB[n.name](n); },
   ned(n){
     if (n.guard){ dlg(n.name,"Stevie's no' wantin' tae talk tae ye. Beat it."); return; }
     if (n.attitude==='calm'){ dlg(n.name,"Ah awready telt ye. "+hint()); return; }
@@ -526,6 +637,7 @@ function onBeaten(n){
   if (n.role==='rab'){ dlg('BIG RAB',"Awright, awright... Ye're a mad man, Tam. Ah'm away hame.",null,()=>{ Q.rab = true; setTrack('street'); questDone('BIG RAB SORTED'); G.boss = null; }); }
 }
 function startEnding(){
+  clearSave();   // the night's done
   G.mode = 'ending'; G.endT = 0; G.dlgQ = []; setTrack('theme');
   dlg('BIG SENGA',"TAM! Ye made it! Is that... a Blueberry Ice? Ye're a LEGEND!");
   dlg('TAM',"Happy birthday, Senga. Ye don't look a day ower thirty-nine.");
@@ -596,6 +708,7 @@ function doHit(src,t,dmg,kd){
       t.sayCd = 90; P.hitImmune = true;
       if (t.role==='police'){ G.heat += 4; say(t,"Assaultin' an officer? YE'RE LIFTED!",90); }
       else if (t.role==='wifey'){ G.heat += 2; say(t,"TAM! Ah'm tellin' yer MAW!",90); }
+      else if (t.role==='passenger') say(t,pick(["Haw! Ah'm jist tryin' tae get hame!","Is this normal tae you?!","Ah'm tellin' the driver!"]),90);
       else say(t,pick(["Hah. Cute.","Wis that a punch?","Dae that again. Go on."]),90);
     }
     return false;
@@ -684,7 +797,7 @@ function updateNPC(n){
     if (n.z>1 && Math.abs(n.vx)>1.2 && !n.bounced)
       for (const o of G.npcs) if (o!==n && !o.gone && o.attitude==='hostile' && !['down','dying','beaten'].includes(o.state) && Math.abs(o.x-n.x)<14 && Math.abs(o.y-n.y)<10) doHit(n,o,6,true);
     if (n.z===0 && n.vz===0 && n.t>45){ if (n.hp<=0) onKO(n); else setState(n,'getup'); }
-    n.y = clamp(n.y,YMIN,YMAX); n.x = clamp(n.x,10,WORLD-10); return;
+    n.y = clamp(n.y,YMIN,YMAX); n.x = clamp(n.x,areaOf(n.x).x0+10,areaOf(n.x).x1-10); return;
   }
   if (n.state==='dying'){ if (n.t>40) n.gone = true; return; }
   if (n.state==='beaten') return;
@@ -700,7 +813,7 @@ function updateNPC(n){
     return;
   }
   if (n.state==='away'){
-    if (G.mode==='play' && !G.shop && !G.dlgQ.length && !(Q.rabFight && !Q.rab) && --n.awayT<=0) comeBack(n);
+    if (G.mode==='play' && !G.sub && !G.shop && !G.dlgQ.length && !(Q.rabFight && !Q.rab) && --n.awayT<=0) comeBack(n);
     return;
   }
   if (n.state==='enter'){
@@ -733,6 +846,7 @@ function updateHostile(e){
   const R = e.R, dx = P.x-e.x, dy = P.y-e.y, adx = Math.abs(dx), ady = Math.abs(dy);
   const pDown = P.state==='down' || P.state==='getup' || P.state==='trip' || G.mode!=='play';
   const wind = R.wind||16;
+  if (adx>720){ if (e.state!=='idle') setState(e,'idle'); return; }   // ye got away (on the subway, say): they stay put
   if (behaving(e)){
     if (e.state!=='idle' && e.state!=='walk') setState(e,'walk');   // lower that fist
     e.cd = Math.max(e.cd,30);
@@ -794,6 +908,7 @@ function arrest(cop){
   G.heat = 0; G.chasing = false; sfx.sad();
 }
 function respawnHere(){
+  if (G.sub) leaveSub(G.sub.from);
   const z = zoneAt(P.x);
   P.x = Math.max(60, z.x0+40); P.y = 215; P.z = 0; P.vz = 0; setState(P,'idle'); P.inv = 120;
   G.camX = clamp(P.x - W/2, 0, WORLD-W);
@@ -862,6 +977,12 @@ function collectItems(){
   }
 }
 function interactTarget(){
+  if (P.state==='seat'){   // sat doon: chat tae whoever's beside ye, or get up
+    const by = G.npcs.filter(n => canTalk(n) && Math.abs(n.x-P.x)<40 && Math.abs(n.y-P.y)<16).sort((a,b) => Math.abs(a.x-P.x)-Math.abs(b.x-P.x))[0];
+    return by ? {kind:'npc',n:by,x:by.x,y:by.y,z:0,label:'TALK',h:42} : {kind:'stand',x:P.x,y:P.y,z:0,label:'STAND',h:42};
+  }
+  // an empty seat comes afore talkin', so ye can sit doon beside somebody
+  if (areaOf(P.x)===CAR && P.y<204) for (const q of SEATS){ const x = CAR.x0+q; if (Math.abs(x-P.x)<12 && seatFree(x)) return {kind:'seat',x,y:P.y,z:0,label:'SIT',h:46}; }
   let best = null, bd = 1e9;
   for (const n of G.npcs){
     if (!canTalk(n)) continue;
@@ -870,6 +991,11 @@ function interactTarget(){
   }
   if (best) return best;
   for (const s of SHOPS) if (Math.abs(s.x-P.x)<18 && P.y<YMIN+24) return {kind:'shop',s,x:s.x,y:P.y,z:0,label:'ENTER',h:46};
+  if (!G.sub && !(Q.rabFight && !Q.rab)) for (let i=0;i<2;i++) if (Math.abs(STATIONS[i].x-P.x)<24 && P.y<YMIN+24) return {kind:'station',i,x:STATIONS[i].x,y:P.y,z:0,label:'SUBWAY',h:46};
+  if (G.sub){
+    const area = areaOf(P.x), open = area===PLAT ? G.sub.phase==='open' : G.sub.t>=RIDE;
+    if (open && P.y<204) for (const d of DOORS) if (Math.abs(area.x0+d-P.x)<22) return {kind:'door',d,x:area.x0+d,y:P.y,z:0,label:area===PLAT?'GET ON':'GET AFF',h:46};
+  }
   return null;
 }
 // --- hidden: jump on the spot 10 times an' the developer has a wee look in ---
@@ -898,6 +1024,75 @@ function checkSlabs(p){
     b.on = on;
   }
 }
+const seatFree = x => !G.npcs.some(n => n.seated && !n.gone && Math.abs(n.x-x)<16);
+function useTarget(it){
+  if (it.kind==='shop') openShop(it.s);
+  else if (it.kind==='station') enterSub(it.i);
+  else if (it.kind==='door') useDoor(it.d);
+  else if (it.kind==='seat'){ setState(P,'seat'); P.x = it.x; P.y = SEAT_Y; P.face = 1; sfx.thud(); }
+  else if (it.kind==='stand') setState(P,'idle');
+  else talkTo(it.n);
+}
+
+// =====================================================================
+//  THE SUBWAY: escalator -> platform -> train -> escalator
+// =====================================================================
+const ESC_T = 210, AWAY_T = 480, OPEN_T = 540, SLIDE_T = 130;
+const cutscene = () => G.sub && (G.sub.stage==='down' || G.sub.stage==='up');
+function enterSub(i){
+  G.sub = {from:i,to:1-i,stage:'down',t:0}; G.bikes = []; G.bubbles = [];
+  sfx.door();
+}
+function clearSubFolk(){
+  G.npcs = G.npcs.filter(n => areaOf(n.x)===STREET); G.items = G.items.filter(i => areaOf(i.x)===STREET);
+  G.splats = G.splats.filter(b => areaOf(b.x)===STREET); G.parts = []; G.bubbles = []; G.lastFoe = null;
+}
+function putPlayer(x,y){
+  P.x = x; P.y = y; P.z = 0; P.vz = 0; setState(P,'idle'); G.zone = null;
+  const a = areaOf(x); G.camX = clamp(x-W/2,a.x0,a.x1-W);
+}
+function addFolk(area,spots,seated,skip=[]){
+  const who = PASSENGERS.filter(q => !skip.includes(q.name)).sort(() => Math.random()-.5);
+  spots.forEach((x,k) => mkNPC('passenger',area.x0+x,seated?SEAT_Y:rnd(196,206),{name:who[k].name,look:who[k].look,seated,face:k%2?-1:1}));
+  return who.slice(0,spots.length).map(q => q.name);
+}
+function startPlatform(){
+  const u = G.sub; clearSubFolk();
+  u.stage = 'platform'; u.phase = 'away'; u.t = 0; PLAT.name = STATIONS[u.from].name+' SUBWAY';
+  putPlayer(PLAT.x0+60,220); P.face = 1; u.met = addFolk(PLAT,[290,430],false);
+}
+function useDoor(d){
+  const u = G.sub; sfx.door();
+  if (u.stage==='platform'){   // on ye get
+    clearSubFolk(); u.stage = 'ride'; u.t = 0; u.attack = Math.random()<.8;
+    putPlayer(CAR.x0+d,206); addFolk(CAR,[84,276,412,614],true,u.met);
+    u.msg = 'NEXT STOP: '+STATIONS[u.to].name; u.msgT = 200;
+  } else { clearSubFolk(); u.stage = 'up'; u.t = 0; }
+}
+function leaveSub(i){ clearSubFolk(); G.sub = null; putPlayer(STATIONS[i].x,200); P.face = 1; P.inv = 60; }
+function updateCutscene(){
+  const u = G.sub; u.t++;
+  if (u.t%24===0) noise(.05,.05,500);
+  if (u.t>=ESC_T || (u.t>25 && hit(...K_OK,...K_JUMP,'escape'))){ if (u.stage==='down') startPlatform(); else leaveSub(u.to); }
+}
+function updateSub(){
+  const u = G.sub; u.t++; if (u.msgT>0) u.msgT--;
+  if (u.stage==='platform'){
+    const next = {away:['in',AWAY_T],in:['open',SLIDE_T],open:['out',OPEN_T],out:['away',SLIDE_T]}[u.phase];
+    if ((u.phase==='in' || u.phase==='out') && u.t%8===0) noise(.12,.1,220,'lowpass');
+    if (u.t>=next[1]){ u.phase = next[0]; u.t = 0; if (u.phase==='open' || u.phase==='out') sfx.door(); }
+    return;
+  }
+  if (u.t<RIDE && u.t%14===0) noise(.1,.06,180,'lowpass');
+  if (u.t===360 && u.attack){   // trouble comes through fae the next carriage
+    for (let k=0;k<=CFG.diff;k++){
+      const side = k%2 ? -1 : 1, n = mkNPC(k===1 && Math.random()<.4 ? 'junkie' : 'ned', side>0 ? G.camX+W+25+k*14 : G.camX-25-k*14, rnd(CAR_YMIN+8,YMAX-6), {state:'enter',face:-side,angry:true});
+      if (k===0) say(n,pick(["TICKETS PLEASE! ...Only jokin'. Gie's yer wallet.","Haw! That's MA seat!","Naewhere tae run doon here, pal!"]),130);
+    }
+  }
+  if (u.t===RIDE-240){ u.msg = 'NOW ARRIVIN\': '+STATIONS[u.to].name; u.msgT = 240; }
+  if (u.t===RIDE){ sfx.door(); sfx.bell(); u.msg = 'DOORS OPEN: '+STATIONS[u.to].name; u.msgT = 300; }
+}
 function updatePlayer(){
   const p = P;
   p.t++; if (p.inv>0) p.inv--; if (p.comboT>0) p.comboT--; if (p.flash>0) p.flash--;
@@ -905,7 +1100,7 @@ function updatePlayer(){
   const my = (held('arrowdown','s')?1:0) - (held('arrowup','w')?1:0);
   switch (p.state){
     case 'idle': case 'walk':
-      if (hit(...K_TALK)){ const it = interactTarget(); if (it){ if (it.kind==='shop') openShop(it.s); else talkTo(it.n); p.state = 'idle'; break; } }
+      if (hit(...K_TALK)){ const it = interactTarget(); if (it){ p.state = 'idle'; useTarget(it); break; } }
       if (hit(...K_JUMP)){ setState(p,'jump'); p.vz = 4.6; p.jvx = mx*1.8; p.kicked = false; p.kickHit = []; countSpotJump(mx||my); if (mx) p.face = mx; sfx.jump(); break; }
       if (hit(...K_SPEC)){ startSpecial(); break; }
       if (hit(...K_PUNCH)){ startPunch(); break; }
@@ -938,6 +1133,10 @@ function updatePlayer(){
         else setState(p,'getup');
       }
       break;
+    case 'seat':
+      if (hit(...K_TALK)){ const f = p.face; useTarget(interactTarget()); if (p.state!=='seat') p.y = CAR_YMIN+2; else p.face = f; break; }
+      if (mx || my>0 || hit(...K_JUMP,...K_PUNCH,...K_SPEC)){ setState(p,'idle'); p.y = CAR_YMIN+2; }
+      break;
     case 'trip':   // stumble, then flat on yer face
       if (p.t < 14){ p.x += p.face*1.5; p.anim += .5; }
       if (p.t === 14){ sfx.thud(); G.shake = Math.max(G.shake,2); say(p, pick(TRIP_LINES), 100);
@@ -947,7 +1146,8 @@ function updatePlayer(){
     case 'getup': if (p.t >= 14){ p.state = 'idle'; p.inv = 70; } break;
   }
   if (p.hp <= 0 && p.state!=='down') knockDown(p, -p.face);
-  let minX = 12, maxX = WORLD-12;
+  const area = areaOf(p.x);
+  let minX = area.x0+12, maxX = area.x1-12;
   if (Q.rabFight && !Q.rab){ minX = 5100; }
   if (p.weapon && (p.weapon.kind==='knife' || p.weapon.kind==='bat')){
     const cop = nearCop(150);
@@ -957,7 +1157,7 @@ function updatePlayer(){
     }
   }
   p.x = clamp(p.x, Math.max(minX, G.camX+8), Math.min(maxX, G.camX+W-8));
-  p.y = clamp(p.y, YMIN, YMAX);
+  p.y = clamp(p.y, area===CAR && p.state!=='seat' ? CAR_YMIN : YMIN, YMAX);
   checkSlabs(p);
   collectItems();
 }
@@ -973,6 +1173,7 @@ const COURIERS = [
 ];
 const BIKE_LINES = ["WATCH IT!","OOT THE WAY!","Ah've got a kebab tae deliver!","MOVE, ya diddy!","Cannae stop, pal!","Five-star rating, that!","Ding ding, ya numpty!"];
 function spawnBike(){
+  if (G.sub) return;
   const dir = Math.random()<.5 ? 1 : -1;
   const y = clamp(Math.random()<.6 ? P.y + rnd(-10,10) : rnd(YMIN+4,YMAX-4), YMIN+2, YMAX-2);
   const c = pick(COURIERS);
@@ -982,7 +1183,7 @@ function spawnBike(){
 }
 function updateBikes(){
   if (!G.bikes) G.bikes = [];
-  const busy = (Q.rabFight && !Q.rab) || P.x < 1000 || G.intro;
+  const busy = (Q.rabFight && !Q.rab) || P.x < 1000 || G.intro || G.sub;
   if (!busy && --G.bikeT <= 0){
     G.bikeT = Math.floor(zoneAt(P.x).theme==='sauchiehall' ? rnd(300,560) : rnd(420,780));
     spawnBike();
@@ -1035,7 +1236,8 @@ function updateEncounters(){
 }
 function updateWorld(){
   if (G.shake > 0) G.shake = Math.max(0, G.shake - .35);
-  for (const n of G.npcs) if (!n.gone) updateNPC(n);
+  const here = areaOf(P.x);
+  for (const n of G.npcs) if (!n.gone && areaOf(n.x)===here){ updateNPC(n); if (here===CAR && !n.seated) n.y = Math.max(n.y,CAR_YMIN); }
   G.npcs = G.npcs.filter(n => !n.gone);
   G.engaged = G.npcs.filter(n => n.attitude==='hostile' && !n.wary && !['enter','down','dying','beaten','leave','flee','away'].includes(n.state) && Math.abs(n.x-P.x)<W)
     .sort((a,b) => (Math.abs(a.x-P.x)+Math.abs(a.y-P.y)) - (Math.abs(b.x-P.x)+Math.abs(b.y-P.y))).slice(0,DIFFS[CFG.diff].gang);
@@ -1061,7 +1263,7 @@ function updateWorld(){
   else G.heat = Math.max(0, G.heat - .0008);
   if (G.heat < 2.5 && G.chasing){ G.chasing = false; }
   // camera
-  const target = clamp(P.x - W/2, 0, WORLD-W);
+  const area = areaOf(P.x), target = clamp(P.x - W/2, area.x0, area.x1-W);
   G.camX += (target - G.camX) * .12;
   // zone banner
   const z = zoneAt(P.x);
@@ -1117,9 +1319,9 @@ function update(){
   G.t++;
   if (hit('m') && !(G.mode==='create' && G.create.row===0)) toggleMute();   // M is a letter while typing a name
   switch (G.mode){
+    case 'about': if (hit('escape',...K_OK)){ G.mode = 'splash'; sfx.blip(); } break;
     case 'splash':
-      if (hit('enter',' ',...K_PUNCH)){ G.mode = 'credits'; G.credT = 0; setTrack('theme'); }
-      break;
+      updateSplash(); break;
     case 'credits':
       G.credT++;
       if (G.credT > 30 && hit('enter',' ','escape',...K_PUNCH)){ if (G.credT < 1400) G.credT = 1400; else openCreate(); }
@@ -1131,11 +1333,13 @@ function update(){
       if (G.intro){ updateIntro(); updateWorld(); break; }
       if (G.dlgQ.length){ updateDialog(); break; }
       if (G.shop){ updateShop(); break; }
-      if (hit('p','escape')){ G.mode = 'pause'; break; }
+      if (cutscene()){ updateCutscene(); break; }
+      if (hit('p','escape')){ openPause(); break; }
       if (G.hitstop > 0){ G.hitstop--; break; }
-      updatePlayer(); updateWorld(); updateBikes();
+      updatePlayer(); if (cutscene()) break;
+      updateWorld(); updateBikes(); if (G.sub) updateSub();
       break;
-    case 'pause': if (hit('p','escape')) G.mode = 'play'; break;
+    case 'pause': updatePause(); break;
     case 'lifted': case 'ko':
       G.overT++; updateWorld();
       if (G.overT > 60 && hit(...K_OK)){ P.hp = G.mode==='ko' ? P.max : P.hp; respawnHere(); G.mode = 'play'; }
@@ -1143,7 +1347,7 @@ function update(){
     case 'ending':
       G.endT++;
       if (G.dlgQ.length) updateDialog();
-      else { if (!G.rollT) G.rollT = G.endT; if (G.endT - G.rollT > 120 && hit('enter','escape')) { G.mode = 'splash'; setTrack(null); } }
+      else { if (!G.rollT) G.rollT = G.endT; if (G.endT - G.rollT > 120 && hit('enter','escape')) { G.mode = 'splash'; G.splashSel = 0; setTrack(null); } }
       break;
   }
   updateRain();
@@ -1383,6 +1587,129 @@ function drawShopFront(s,cx){
   R('#2a2018',x-14,124,28,FLOOR_TOP-124); R('#f2e2a8aa',x-11,127,22,FLOOR_TOP-130);
   glow(x,FLOOR_TOP+8,50,'rgba(255,220,150,.18)');
 }
+function subLogo(x,y,q){ ell(x,y,q,q,'#ff6a1a'); ell(x,y,q*.72,q*.72,'#3a3a3a'); ell(x,y,q*.46,q*.46,'#fff'); txt('S',x,y+q*.3,'#ff6a1a','center',Math.max(5,Math.round(q*.85)),null,'sans-serif'); }
+function drawStation(st,cx){
+  const x = Math.round(st.x-cx); if (x<-140 || x>W+140) return;
+  const y0 = 106, B = FLOOR_TOP;
+  R('#062a2a',x-56,y0,112,B-y0);
+  for (let k=0;k<5;k++){ const q = k*7; R(['#0f6a64','#15807a','#1c968e','#28aca2','#3cc4b8'][k]+'66',x-50+q,y0+18+k*3,100-q*2,B-y0-18-k*3); }   // glass receding doon the shaft
+  for (const s of [-1,1]){   // escalators
+    poly('#15181c',[x+s*8,B,x+s*30,B,x+s*22,B-22,x+s*10,B-22]);
+    for (let k=0;k<5;k++) R(k?'#5a626a':'#e8c020',x+(s>0?10:-28)+k*.5,B-3-k*4,18-k*2,2);
+    R('#0c0e10',x+(s>0?7:-9),B-26,2,26); R('#0c0e10',x+(s>0?28:-30),B-26,2,26);
+  }
+  R('#b8bcc2',x-44,y0+17,88,3); R('#b8bcc2',x-44,y0+17,3,B-y0-17); R('#b8bcc2',x+41,y0+17,3,B-y0-17);   // steel frame
+  R('#1c968ecc',x-56,y0+20,12,B-y0-20); R('#1c968ecc',x+44,y0+20,12,B-y0-20);
+  R('#1a8a84',x-60,y0,120,17); R('#7fe8dc',x-60,y0,120,1); R('#0a4a48',x,y0,1,17); R('#0a4a48',x-60,y0+16,120,1);
+  txt(st.name,x,y0+11,'#d8fff8','center',8,'#0a4a48');
+  R('#ffffff22',x-54,y0+22,3,44); R('#ffffff22',x+47,y0+22,3,44);
+  poly('#16181c',[x-78,B+2,x-46,B-14,x-46,B+2]); poly('#16181c',[x+46,B+2,x+46,B-14,x+74,B+2]);   // granite walls
+  const t = x + 73;   // totem
+  R('#0e0f12',t-12,100,24,B-96); R('#2a2c32',t-12,130,24,1); subLogo(t,113,9); txt('Subway',t,127,'#fff','center',6,null,'sans-serif');
+  ctx.strokeStyle = '#ff6a1a'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(t,141,8,4,0,0,7); ctx.stroke(); R('#c83a8a',t-10,150,20,16);
+  glow(x,B-6,66,'rgba(60,220,200,.22)');
+}
+function drawSubMap(x,y,w,h,from,to,k){   // the wee oval map, wi' where ye are on it
+  R('#e8eaee',x,y,w,h); const X = x+w/2, Y = y+h/2;
+  ctx.lineWidth = 2; ctx.strokeStyle = '#ff6a1a'; ctx.beginPath(); ctx.ellipse(X,Y,w*.4,h*.34,0,0,7); ctx.stroke();
+  ctx.lineWidth = 1; ctx.strokeStyle = '#333'; ctx.beginPath(); ctx.ellipse(X,Y,w*.4-2,h*.34-2,0,0,7); ctx.stroke();
+  const a0 = -.45, a1 = -.95, a = from ? a1+(a0-a1)*k : a0+(a1-a0)*k; if ((G.t>>3)%2) R('#d01010',X+Math.cos(a)*w*.4-1,Y+Math.sin(a)*h*.34-1,3,3);
+}
+function drawPlatform(cx){
+  const u = G.sub, X = PLAT.x0-cx, name = STATIONS[u.from].name;
+  R('#23262c',0,0,W,50);
+  for (let i=-1;i<31;i++){   // curved yellow ribs
+    const x = X+i*24; if (x<-24 || x>W) continue;
+    R('#cdbd34',x,50,24,100); R('#e0d24e',x+2,62,19,60); R('#a89a26',x+22,50,2,100); R('#8a7e20',x,50,24,5); R('#b8aa2c',x,55,24,5);
+  }
+  R('#f4f4ea',0,45,W,3); R('#fffbd0',0,48,W,1);
+  R('#1c1e24',0,112,W,13); for (let i=0;i<4;i++) txt(name,X+90+i*180,121,'#fff','center',8,null,'sans-serif');
+  R('#ff6a1a',0,127,W,5);
+  [['CLUB','GALLUS','#3a0a2a','#ff3fa4'],['FISH','SUPPER','#0a3a6a','#ffd23f'],['MIND','THE GAP','#7a1a1a','#fff'],['HAME','BY TWO?','#0a4a2a','#cfe'],['LOST:','WAN HAT','#444','#eee'],['VOTE','NAEBODY','#2a2a6a','#fff']].forEach(([a,b,c,d],i) => {
+    const x = X+20+i*120; R('#111',x-1,66,40,40); R(c,x,67,38,38); txt(a,x+19,83,d,'center',8,null); txt(b,x+19,94,d,'center',7,null); });
+  R('#08080a',0,142,W,30); R('#1a1614',0,150,W,20); for (let i=-1;i<62;i++) R('#2a2420',X+i*12,156,7,10); R('#8a8e96',0,157,W,1); R('#8a8e96',0,165,W,1);
+  for (const [a,b] of [[0,34],[686,720]]){ R('#050507',X+a,60,b-a,112); R('#6a6e76',X+(a?a:b-3),60,3,112); }
+  // the train
+  let off = null; const k = clamp(u.t/SLIDE_T,0,1);
+  if (u.phase==='in') off = 980*Math.pow(1-k,2); if (u.phase==='open') off = 0; if (u.phase==='out') off = -980*k*k;
+  if (off!==null) drawTrain(X+off, u.phase==='open' ? clamp(Math.min(u.t,OPEN_T-u.t)/20,0,1) : 0);
+  // platform
+  R('#6c7078',0,FLOOR_TOP,W,H-FLOOR_TOP); R('#e8e4d0',0,FLOOR_TOP,W,2); R('#e8c020',0,FLOOR_TOP+5,W,3);
+  for (let i=-1;i<62;i++) R('#5a5e66',X+i*12,FLOOR_TOP+11,8,4);
+  ctx.strokeStyle = '#00000022'; ctx.lineWidth = 1; ctx.beginPath(); for (let i=-2;i<24;i++){ ctx.moveTo(X+i*36+20,FLOOR_TOP+16); ctx.lineTo(X+i*36-10,H); } for (const y of [205,228,252]){ ctx.moveTo(0,y); ctx.lineTo(W,y); } ctx.stroke();
+  // departure board
+  const bx = X+360; R('#555',bx-50,40,2,10); R('#555',bx+48,40,2,10); R('#0c0c0e',bx-76,48,152,15); R('#ff6a1a',bx-76,48,4,15);
+  const due = Math.ceil(((u.phase==='away' ? AWAY_T-u.t+SLIDE_T : u.phase==='in' ? SLIDE_T-u.t : 0))/60);
+  txt(u.phase==='open' ? 'NOW BOARDIN: '+STATIONS[u.to].name : u.phase==='out' ? 'STAND CLEAR' : STATIONS[u.to].name+'  '+due+'s',bx+2,58,'#ffb020','center',7,null);
+}
+function drawTrain(X,open){
+  const x0 = X-90, w = 900;
+  R('#0006',x0,166,w,5); R('#2a2c32',x0+14,158,w-28,9);
+  poly('#e6e8ec',[x0+16,72,x0+w-16,72,x0+w,100,x0+w,160,x0,160,x0,100]); R('#ffffff',x0+16,72,w-32,3); R('#b8bcc4',x0,150,w,10); R('#ff6a1a',x0,146,w,4);
+  for (const s of [0,1]){ const q = s ? x0+w-26 : x0; poly('#111418',s?[q,84,q+16,84,q+26,102,q+26,146,q,146]:[q+10,84,q+26,84,q+26,146,q,146,q,102]); R('#fff8d0',s?q+22:q+1,136,3,8); }
+  for (const [a,b] of [[-58,18],[30,150],[210,350],[370,510],[570,690],[702,776]]){ R('#14181e',X+a,90,b-a,36); R('#e8dca0',X+a+2,92,b-a-4,32); R('#ffffff55',X+a+2,92,b-a-4,4);
+    for (let x=a+16;x<b-10;x+=26) if (hash(x*7)>.45){ R('#5a5648',X+x,104,8,8); R('#5a5648',X+x-3,112,14,12); } }
+  for (const d of DOORS){
+    const x = X+d; R('#ff6a1a',x-23,82,46,78); R('#fff4c8',x-20,86,40,74);
+    if (open>0){ R('#c8ccd4',x-20,86,40,30); R('#4a4d54',x-20,140,40,20); R('#ff8a3a',x-1,86,2,60); }
+    const q = Math.round(19*(1-open)); for (const s of [-1,1]){ const dx = s<0 ? x-20 : x+20-q; if (q>0){ R('#f07a2a',dx,86,q,74); if (q>8) R('#1a2026',dx+4,94,q-8,30); } }
+  }
+  subLogo(X+360,137,6); txt('Subway',X+384,140,'#333','center',6,null,'sans-serif');
+}
+function drawCarriage(cx){
+  const u = G.sub, X = CAR.x0-cx, stopped = u.t>=RIDE, open = clamp((u.t-RIDE)/20,0,1);
+  // speed builds up, then eases aff intae the station; dist is how far the tunnel's gone by
+  const T = Math.min(u.t,RIDE), dist = T*9 - (T<120 ? T*9*(1-T/120)*.5 : 0) - (T>RIDE-240 ? Math.pow(T-(RIDE-240),2)*9/480 : 0), near = T>RIDE-110;
+  R('#dfe2e8',0,0,W,FLOOR_TOP); R('#b8bdc8',0,0,W,50); R('#ffffff',0,44,W,5); R('#fffce0',0,45,W,2); R('#c8ccd6',0,56,W,2); R('#ff7a1a',0,64,W,2);
+  for (const [a,b] of BENCHES){
+    const x = X+a, w = b-a;
+    R('#8a909c',x-3,74,w+6,58); ctx.save(); ctx.beginPath(); ctx.rect(x,77,w,52); ctx.clip();
+    if (near){ R('#d8c83a',x,77,w,52); const q = RIDE-T; R('#1c1e24',x,100,w,13); for (let i=-1;i<5;i++) txt(STATIONS[u.to].name,X+80+i*170+q*q*.05,109,'#fff','center',8,null,'sans-serif'); R('#ff6a1a',x,116,w,4); }
+    else { R('#0a0a0e',x,77,w,52); for (let i=0;i<8;i++){ const q = ((i*110+dist)%880+880)%880-80; R('#1c1c24',X+q,77,8,52); if (i%2) R('#ffd890',X+q+40,86,16,3); } R('#26262e',x,104,w,2); R('#26262e',x,112,w,1); }
+    ctx.restore(); poly('#ffffff1c',[x+8,77,x+26,77,x+12,129,x-0,129]);
+    // moquette seats: grey wi' orange rings
+    R('#33363e',x-2,136,w+4,34); R('#4a4e58',x-2,136,w+4,2); R('#3c404a',x-2,168,w+4,10); R('#5a5e6a',x-2,168,w+4,1); R('#17181c',x-2,178,w+4,7);
+    for (let i=0;i<w/9;i++) for (let j=0;j<4;j++){ const h = hash(a*3+i*17+j*71), px = x+i*9+(j%2)*4, py = 140+j*8+(j===3?6:0); if (px>x+w-5) continue; R(h>.8?'#ff7a1a':h>.4?'#7a808e':'#555a66',px,py,4,4); R('#33363e',px+1,py+1,2,2); }
+    for (let q=70;q<w;q+=70) R('#22242a',x+q,138,1,40);
+  }
+  for (const d of DOORS){
+    const x = X+d; R('#ff6a1a',x-25,70,50,FLOOR_TOP-70); R(stopped?'#d8c83a':'#0a0a0e',x-21,74,42,FLOOR_TOP-74);
+    if (stopped){ R('#1c1e24',x-21,104,42,12); R('#ff6a1a',x-21,118,42,4); R('#6c7078',x-21,150,42,22); R('#e8c020',x-21,168,42,2); }
+    const q = Math.round(20*(1-open)); if (q>0) for (const s of [-1,1]){ const dx = s<0 ? x-21 : x+21-q; R('#f07a2a',dx,74,q,FLOOR_TOP-74); if (q>8){ R('#14181e',dx+4,84,q-8,44); R('#ffffff22',dx+5,85,3,42); } }
+    drawSubMap(x-20,53,40,16,u.from,u.to,T/RIDE); R('#e8c020',x-25,FLOOR_TOP,50,3);
+  }
+  for (const s of [0,1]){ const x = X+(s?690:0); R('#c8ccd6',x,50,30,FLOOR_TOP-50); R('#1a1c22',x+5,72,20,FLOOR_TOP-72); R('#ff7a1a',x+3,72,2,FLOOR_TOP-72); R('#ff7a1a',x+25,72,2,FLOOR_TOP-72); }
+  R('#3a3d44',0,FLOOR_TOP,W,H-FLOOR_TOP);
+  for (const [a,b] of BENCHES){ R('#3c404a',X+a-2,FLOOR_TOP-4,b-a+4,9); R('#5a5e6a',X+a-2,FLOOR_TOP-4,b-a+4,1); R('#17181c',X+a-2,FLOOR_TOP+5,b-a+4,8); }
+  for (let i=0;i<150;i++) R(i%3?'#454952':'#30333a',X+((hash(i)*720)|0),188+((hash(i+400)*80)|0),2,1);
+  for (const d of DOORS) for (let i=0;i<8;i++) R('#8a8e96',X+d-22+i*6,FLOOR_TOP+4,3,2);
+  for (const q of [154,206,354,366,514,566]){ R('#ff7a1a',X+q,56,3,132); R('#ffb070',X+q,56,1,132); }
+}
+function drawEscalator(){
+  const u = G.sub, up = u.stage==='up', k = clamp(u.t/ESC_T,0,1), name = STATIONS[up?u.to:u.from].name;
+  const MX = x => up ? W-x : x, Y = x => 112 + (x-60)*.42, pl = (c,pts) => poly(c,pts.map((v,i) => i%2 ? v : MX(v)));
+  R('#2a2c32',0,0,W,H);
+  for (let i=0;i<21;i++){ const x = MX(i*24)-(up?24:0); R('#cdbd34',x,0,24,H); R('#e0d24e',x+2,20,19,200); R('#a89a26',x+22,0,2,H); }
+  pl('#0f6a64',[0,0,250,0,130,H,0,H]); for (let i=0;i<6;i++){ pl('#28aca255',[i*40,0,i*40+34,0,i*40-86,H,i*40-120,H]); }   // glass at the top, tiles at the bottom
+  pl('#ff6a1a',[0,Y(0)-66,W,Y(W)-66,W,Y(W)-58,0,Y(0)-58]);
+  for (let i=0;i<4;i++){ const x = 150+i*90, X = MX(x); R('#111',X-15,Y(x)-116,30,40); R(['#3a0a2a','#0a3a6a','#7a1a1a','#0a4a2a'][i],X-13,Y(x)-114,26,36); }
+  const lane = (dy,dir,face) => {   // wan escalator
+    pl('#5a6068',[0,Y(0)+dy-26,W,Y(W)+dy-26,W,Y(W)+dy+30,0,Y(0)+dy+30]);
+    for (let i=-1;i<34;i++){ const x = i*16 + ((u.t*1.45*dir)%16+16)%16, y = Math.round(Y(x)+dy), X = Math.round(MX(x))-(up?16:0); R('#24272d',X,y,16,30); R('#9aa0aa',X,y,16,2); R('#e8c020',up?X:X+15,y,1,3); for (let q=0;q<4;q++) R('#3a3e46',X+2+q*4,y+4,1,24); }
+  };
+  const rail = dy => { pl('#15171bcc',[0,Y(0)+dy-4,W,Y(W)+dy-4,W,Y(W)+dy+10,0,Y(0)+dy+10]); pl('#0a0a0c',[0,Y(0)+dy-7,W,Y(W)+dy-7,W,Y(W)+dy-3,0,Y(0)+dy-3]); };
+  const rider = (x,dy,L,face,o) => { const q = Math.floor(x/16)*16; drawFigure(o||{scale:1.15},MX(x),Y(x)+dy,'idle',0,L,face,null); };
+  lane(-6,up?1:-1); const b = up ? k : 1-k; rider(60+b*400,-6,PASSENGERS[2].look,-1); rider(-30+b*400,-6,PASSENGERS[4].look,-1); rail(-6);
+  lane(48,up?-1:1); rider(40+(up?1-k:k)*400,48,P.look,1,{scale:1.3}); rail(56);
+  pl('#1c1e24',[0,Y(0)+72,W,Y(W)+72,W,H,0,H]);
+  R('#0c0c0e',W/2-90,10,180,18); R('#ff6a1a',W/2-90,10,4,18); subLogo(W/2-76,19,7); txt(up ? 'WAY OOT: '+name : name+' SUBWAY',W/2+8,22,'#fff','center',8,null,'sans-serif');
+  const f = Math.max(1-u.t/18, 1-(ESC_T-u.t)/18, 0); if (f>0){ ctx.globalAlpha = clamp(f,0,1); R('#000',0,0,W,H); ctx.globalAlpha = 1; }
+}
+function drawSubMsg(){
+  const u = G.sub; if (!u || !(u.msgT>0) || G.zoneT>0) return;
+  ctx.font = 'bold 9px monospace'; const w = ctx.measureText(u.msg).width+20;
+  R('#0c0c0e',W/2-w/2,46,w,15); R('#ff6a1a',W/2-w/2,46,3,15); txt(u.msg,W/2+1,57,'#ffb020','center',9,null);
+}
 function drawLandmarks(cx){
   let x = 1050 - cx;
   if (x>-150 && x<W+150){
@@ -1411,6 +1738,7 @@ function drawLandmarks(cx){
     x = wx - cx; if (x<-100||x>W+20) continue;
     R('#1a3a8a',x,92,label.length*5+10,12); R('#fff',x+1,93,label.length*5+8,1); txt(label,x+(label.length*5+10)/2,101,'#fff','center',7,null);
   }
+  for (const st of STATIONS) drawStation(st,cx);
   x = 5450 - cx;
   if (x>-160 && x<W+160){
     R('#0a0a12',x-110,6,220,FLOOR_TOP-6);
@@ -1470,7 +1798,7 @@ function drawFloorDecor(cx){
   let x = 430 - cx; if (x>-80 && x<W+80){ R('#8a8c90',x-34,FLOOR_TOP+8,70,4); ctx.save(); ctx.translate(Math.round(x),FLOOR_TOP+9); ctx.scale(1.6,1.6); drawReunion(0,0); ctx.restore(); }
   x = 1190 - cx; if (x>-100 && x<W+100) drawWalkingClock(x, FLOOR_TOP+12);
   for (let i=Math.floor(cx/160)-1;i<=Math.floor((cx+W)/160)+1;i++){
-    const wx = i*160+40, th = zoneAt(wx).theme; x = wx-cx;
+    const wx = i*160+40, th = zoneAt(wx).theme; x = wx-cx; if (nearStation(wx)) continue;
     if (th==='buchanan'){
       if (mod(i,2)===0){ R('#8a9098',x-12,FLOOR_TOP-4,24,13); R('#6a7078',x-12,FLOOR_TOP-4,24,2); ell(x,FLOOR_TOP-8,12,8,'#1e3a22'); ell(x-5,FLOOR_TOP-12,6,6,'#2a4a2c'); }
       else for (let k=0;k<3;k++){ R('#a8acb4',x-20+k*20,FLOOR_TOP,3,9); R('#ffffff55',x-20+k*20,FLOOR_TOP,1,9); }
@@ -1526,7 +1854,7 @@ function drawBG(cx){
   for (let x=-(cx%40)-40; x<W+80; x+=40){ ctx.moveTo(x+.5,FLOOR_TOP); ctx.lineTo(x-30+.5,H); }
   ctx.stroke();
   for (let i=Math.floor(cx/256)-1; i<=Math.floor((cx+W)/256)+1; i++){
-    const wx = i*256+100, th = zoneAt(wx).theme, x = wx - cx;
+    const wx = i*256+100, th = zoneAt(wx).theme, x = wx - cx; if (STATIONS.some(t => Math.abs(t.x+73-wx)<20)) continue;
     if (th==='bridge' || th==='busstation') continue;
     if (th==='buchanan'){ ornateLamp(x,i); continue; }
     R('#151515',x,70,3,FLOOR_TOP-70+4); R('#151515',x,70,12,3); R('#ffb050',x+8,73,6,3);
@@ -1605,6 +1933,7 @@ function drawFigure(o,sx,sy,pose,ph,L,face,weapon){
   else if (pose==='crouch'||pose==='sit') ctx.scale(1,.78);
   else if (pose==='hurt') ctx.rotate(-.18);
   else if (pose==='charge') ctx.rotate(.2);
+  else if (pose==='seat') ctx.translate(0,5);
   const flat = L===WHITE || L===SILHOUETTE;
   const D = c => flat ? c : shd(c,.7), Lt = c => flat ? c : shd(c,1.28);
   const layers = [[],[],[]]; let ly = 0;
@@ -1616,20 +1945,22 @@ function drawFigure(o,sx,sy,pose,ph,L,face,weapon){
   const hair = flat ? skin : (L.hair || '#3a2618');
   const stripe = (L.stripe && !L.suit) ? L.stripe : null;
   const fa = Math.round(fl*.6), fa2 = Math.round(fl*.9), ba = Math.round(bl*.6), ba2 = Math.round(bl*.9);
-  const ty = -28 + bob, th = L.coat ? 18 : 14, hy = -38 + bob;
+  const ty = -28 + bob, th = L.coat && pose!=='seat' ? 18 : 14, hy = -38 + bob;
 
   // ---------------- back layer: far arm + far leg ----------------
   ly = 0;
   if (pose==='kick'){ A(D(top),-12,-27,7,3); A(D(skin),-14,-27,2,3); }
   else if (pose==='raise'||pose==='swing'||pose==='wind'){ A(D(top),-6,-27+bob,3,6); A(D(top),-7,-22+bob,3,5); A(D(skin),-7,-17+bob,3,3); }
   else { A(D(top),-6+ba,-27+bob,3,6); A(D(top),-6+ba2,-22+bob,3,5); A(D(skin),-6+ba2,-17+bob,3,3); }
-  if (pose==='jump'){ A(D(bot),-5,-14,4,6); A(D(bot),-8,-10,4,5); A(D(shoe),-10,-6,6,3); }
+  if (pose==='seat'){ A(D(bot),-2,-14,9,4); A(D(bot),4,-10,4,3); A(D(shoe),4,-8,6,3); }
+  else if (pose==='jump'){ A(D(bot),-5,-14,4,6); A(D(bot),-8,-10,4,5); A(D(shoe),-10,-6,6,3); }
   else if (pose==='kick'){ A(D(bot),-5,-14,4,7); A(D(bot),-6,-8,4,6); A(D(shoe),-7,-3,6,3); }
   else { const bt = Math.round(bl*.5); A(D(bot),-4+bt,-14,4,7); A(D(bot),-4+bl,-8-lb,4,6); A(D(shoe),-5+bl,-3-lb,6,3); A(shd(shoe,.5),-5+bl,-1-lb,6,1,1); }
 
   // ---------------- body layer: near leg, torso, head ----------------
   ly = 1;
-  if (pose==='jump'){ A(bot,0,-14,4,5); A(bot,2,-11,4,5); A(shoe,2,-7,6,3); A(D(shoe),2,-5,6,1,1); }
+  if (pose==='seat'){ A(bot,-1,-14,10,4); A(bot,6,-10,4,3); A(shoe,6,-8,6,3); A(Lt(bot),1,-14,7,1,1); if (stripe) A(stripe,1,-12,7,1,1); }
+  else if (pose==='jump'){ A(bot,0,-14,4,5); A(bot,2,-11,4,5); A(shoe,2,-7,6,3); A(D(shoe),2,-5,6,1,1); }
   else if (pose==='kick'){ A(bot,0,-16,8,4); A(bot,7,-16,8,4); A(shoe,14,-19,4,7); A(D(shoe),17,-19,1,7,1); if (stripe) A(stripe,1,-15,13,1,1); }
   else {
     const ft = Math.round(fl*.5);
@@ -1638,7 +1969,8 @@ function drawFigure(o,sx,sy,pose,ph,L,face,weapon){
     if (stripe){ A(stripe,ft+1,-14,1,7,1); A(stripe,fl+1,-8-lf,1,4,1); }
     A(shoe,fl,-3-lf,6,3); A(flat?shoe:'#e8e8e8',fl,-1-lf,6,1,1); A(D(shoe),fl+2,-3-lf,2,1,1); A(Lt(shoe),fl+4,-3-lf,1,1,1);
   }
-  if (L.kilt){
+  if (L.kilt && pose==='seat'){ A(L.kilt,-6,-15,14,5); A('#1c4a34',-2,-15,1,5,1); A('#1c4a34',3,-15,1,5,1); A('#e8d060',-6,-11,14,1,1); }
+  else if (L.kilt){
     A(L.kilt,-6,-15,12,8); A(D(L.kilt),-6,-15,2,8,1);
     for (let k=0;k<3;k++) A('#1c4a34',-3+k*3,-15,1,8,1);
     A('#1c4a34',-6,-12,12,1,1); A('#e8d060',-6,-9,12,1,1); A('#e8e4d8',2,-13,2,4,1);
@@ -1650,7 +1982,7 @@ function drawFigure(o,sx,sy,pose,ph,L,face,weapon){
   if (L.collar){ A(flat?top:'#fff',0,ty,6,2,1); A(flat?top:'#fff',4,ty,2,4,1); for (let k=0;k<3;k++) A(D(top),2,ty+4+k*3,1,1,1); }
   if (L.suit){ A(flat?top:'#eee',2,ty,3,6,1); A(flat?top:'#a01010',3,ty+1,1,7,1); A(Lt(top),-2,ty+1,1,6,1); }
   if (L.vest){ A(flat?top:'#1a1a1a',-6,ty,12,3,1); A(flat?top:'#e8e8e8',-6,ty+7,12,1,1); A(flat?top:'#e8e8e8',-6,ty+10,12,1,1); A(flat?top:'#222',2,ty+1,2,3,1); }
-  if (L.coat){ A(D(top),-6,ty+10,12,1,1); A(D(top),3,ty+12,1,1,1); A(D(top),3,ty+15,1,1,1); A(D(top),0,ty,1,th,1); }
+  if (L.coat && pose!=='seat'){ A(D(top),-6,ty+10,12,1,1); A(D(top),3,ty+12,1,1,1); A(D(top),3,ty+15,1,1,1); A(D(top),0,ty,1,th,1); }
   if (L.sash) for (let k=0;k<6;k++) A(flat?top:'#fff',-5+k*2,ty+1+k*2,2,2,1);
   if (L.chain && !flat){ A('#f2c230',0,ty+1,5,1,1); A('#f2c230',4,ty+2,2,2,1); A('#fff6a0',4,ty+2,1,1,1); }
   A(D(skin),0,ty-2,4,2);
@@ -1709,6 +2041,7 @@ function drawFigure(o,sx,sy,pose,ph,L,face,weapon){
   ctx.restore();
 }
 function poseOf(o){
+  if (o.seated || o.state==='seat') return 'seat';
   switch (o.state){
     case 'walk': case 'enter': case 'leave': case 'flee': return (o===P || o.moving) ? 'walk' : 'idle';
     case 'idle': return (o.moving ? 'walk' : 'idle');
@@ -1903,7 +2236,7 @@ function drawHUD(){
   if (G.zoneT > 0){ ctx.globalAlpha = Math.min(1,G.zoneT/30); txt(G.zone.name,W/2,58,'#fff','center',12,'#000'); ctx.globalAlpha = 1; }
   if (G.flash){ ctx.globalAlpha = Math.min(1,G.flash.t/30); R('#000a',W/2-110,64,220,22); txt('✔ '+G.flash.text,W/2,79,'#7f7','center',10); ctx.globalAlpha = 1; }
   // interaction prompt
-  if (G.mode==='play' && !G.intro && !G.dlgQ.length && !G.shop && ['idle','walk'].includes(P.state)){
+  if (G.mode==='play' && !G.intro && !G.dlgQ.length && !G.shop && ['idle','walk','seat'].includes(P.state)){
     const it = interactTarget();
     if (it){ const x = it.x - G.camX, y = it.y - it.z - it.h - 4; R('#000',x-20,y-10,40,11); txt(btn('E: ','Y: ')+it.label,x,y-2,'#ffe23f','center',7,null); }
   }
@@ -1974,7 +2307,9 @@ function drawSlab(b){
 function drawWorld(){
   ctx.save();
   if (G.shake > 0) ctx.translate(Math.round(rnd(-G.shake,G.shake)), Math.round(rnd(-G.shake,G.shake)));
-  drawBG(G.camX);
+  if (!G.sub) drawBG(G.camX);
+  else if (areaOf(P.x)===PLAT) drawPlatform(G.camX);
+  else { if (G.sub.t<RIDE-60 && (G.t>>2)%9===0) ctx.translate(0,1); drawCarriage(G.camX); }
   if (G.intro) drawBus(G.intro.bus);
   for (const b of SLABS) drawSlab(b);
   for (const b of G.splats){
@@ -1999,7 +2334,7 @@ function drawWorld(){
   for (const o of list) drawObj(o);
   drawParticles();
   ctx.restore();
-  if (zoneAt(G.camX+W/2).theme!=='busstation') drawRain();
+  if (!G.sub && zoneAt(G.camX+W/2).theme!=='busstation') drawRain();
   // police lights when chasing
   drawBikeWarnings();
   if (G.chasing){ ctx.globalAlpha = .12; R((G.t>>3)%2?'#2050ff':'#ff2030',0,0,W,H); ctx.globalAlpha = 1; }
@@ -2169,7 +2504,9 @@ function drawEnding(){
 //  OVERLAYS & DRAW
 // =====================================================================
 function drawOverlay(){
-  if (G.mode==='pause'){ R('#0008',0,0,W,H); txt('PAUSED',W/2,H/2,'#fff','center',20); txt('Gonnae no leave it too long',W/2,H/2+16,'#aab','center',8); }
+  if (G.mode==='pause'){ R('#0008',0,0,W,H); txt('PAUSED',W/2,H/2-22,'#fff','center',20); txt('Gonnae no leave it too long',W/2,H/2-6,'#aab','center',8);
+    ['CARRY ON',"SAVE AN' EXIT"].forEach((l,i) => txt((i===G.pauseSel?'▶ ':'  ')+l,W/2-40,H/2+16+i*15,i===G.pauseSel?'#ffe23f':'#ccc','left',10));
+    txt(G.pauseMsg || btn('↑↓ choose    ENTER select    P resume','↑↓ choose    A select    B resume'),W/2,H/2+52,G.pauseMsg?'#ff7a5a':'#889','center',7); }
   if (G.mode==='lifted'){
     R('#000a',0,0,W,H);
     if ((G.t>>3)%2){ ctx.globalAlpha = .15; R('#2050ff',0,0,W,H); ctx.globalAlpha = 1; }
@@ -2186,6 +2523,39 @@ function drawOverlay(){
     if (G.overT>60 && (G.t>>5)%2) txt(btn('PRESS Z','PRESS A'),W/2,185,'#ffe23f','center',10);
   }
 }
+const BIRD_LOOK = {top:'#7a3ad8',bottom:'#22242e',shoe:'#fff',skin:'#e0ac80',hat:'bighair',hatCol:'#8a2a1a'};
+const ABOUT = [
+  ['MANY MAIR LEVELS',"New places, new challenges an' new bampots."],
+  ['SEASONAL THEMES','The toon changes wi\' the time o\' year.'],
+  ['ONLINE MULTIPLAYER',"Bring yer pals. Ye'll need them."],
+  ['THE UGLYPLEX',"Fight yer way up every level o' the world's tallest cinema tae rescue Tam's bird!"],
+];
+function drawAbout(){
+  const g = ctx.createLinearGradient(0,0,0,H); g.addColorStop(0,'#07081a'); g.addColorStop(1,'#2a2440'); ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+  for (let i=0;i<50;i++) R((G.t+i*13)%90<8?'#fff':'#ffffff66',(hash(i)*W)|0,(hash(i+50)*200)|0,1,1);
+  for (let i=0;i<17;i++){ const h = 16+hash(i)*30; R('#12101f',i*30,250-h,28,h+20); }
+  R('#1c1e26',0,250,W,20);
+  // the Uglyplex, disappearin' up intae the clouds
+  const x = 392; glow(x,130,120,'rgba(120,90,255,.18)');
+  R('#0a0b12',x-39,48,78,203); R('#8a94a8',x-37,50,74,200); R('#5a6478',x+15,50,22,200); R('#a8b2c4',x-37,50,3,200);
+  for (let f=0;f<13;f++){
+    const y = 78+f*12; R('#3a4256',x-37,y+10,74,1);
+    for (let k=0;k<5;k++) R(hash(f*7+k+Math.floor(G.t/50+f)*3)>.45?['#ffd56a','#7de8ff','#ff8ad0'][(f+k)%3]:'#222838',x-31+k*13,y+2,9,6);
+  }
+  R('#c02038',x-46,60,92,14); R('#ffd23f',x-46,60,92,1); R('#ffd23f',x-46,73,92,1); txt('UGLYPLEX',x,71,(G.t>>4)%6?'#fff':'#ffd23f','center',11,'#5a0a18');
+  R('#111',x-18,234,36,16); R('#ffe9a8',x-15,237,14,13); R('#ffe9a8',x+1,237,14,13);
+  for (const [cx,cy,q] of [[x-44,92,20],[x+40,112,24],[x-34,150,16]]){ const o = Math.sin(G.t*.01+q)*4; ell(cx+o,cy,q,5,'#c8cce8aa'); ell(cx+o+8,cy-3,q*.6,4,'#e0e4f8aa'); }
+  drawFigure({scale:.8},x,50,(G.t>>4)%2?'wave':'idle',0,BIRD_LOOK,-1,null);
+  R('#fff',x+13,17,44,12); poly('#fff',[x+13,23,x+13,28,x+7,30]); txt('HAW! TAM!',x+35,26,'#111','center',7,null);
+  drawFigure({scale:1},x-70,254,'idle',0,heroLook(),1,null);
+  // the words
+  txt('THE FULL GAME',24,30,'#e8dcc0','left',18,'#000','Georgia, serif');
+  R('#ffd23f',24,37,86,13); txt("COMIN' IN 2027",67,47,'#111','center',8,null);
+  let y = 70;
+  for (const [h,d] of ABOUT){ R('#ff3fa4',24,y-7,3,8); txt(h,32,y,'#ffe23f','left',9); y += 11; for (const l of wrap(d,268,8)){ txt(l,32,y,'#dde','left',8); y += 10; } y += 9; }
+  txt("Ye're playin' the trial version. Cheers fur that.",24,226,'#99a','left',7,null);
+  if ((G.t>>5)%2) txt(btn('PRESS ENTER TAE GO BACK','PRESS B TAE GO BACK'),24,264,'#fff','left',8);
+}
 function drawSplash(){
   R('#000',0,0,W,H);
   for (let i=0;i<120;i++) R('#ffffff18',(Math.random()*W)|0,(Math.random()*H)|0,1,1);
@@ -2198,27 +2568,33 @@ function drawSplash(){
     'STICK / D-PAD move     X punch     A jump (X in air = kick)',
     'B birlie special (costs health)     Y talk, enter shops',
     'Talk afore ye fight. Folk know things. The polis are watchin\'.',
-    'MENU pause     VIEW mute',
+    'MENU pause, save     VIEW mute',
   ] : [
     'ARROWS / WASD move     Z / J punch     X / K / SPACE jump (Z in air = kick)',
     'C / L birlie special (costs health)     E / ENTER talk, enter shops',
     'Talk afore ye fight. Folk know things. The polis are watchin\'.',
-    'P pause     M mute     Xbox controllers work an\' aw',
+    'P pause, save     M mute     Xbox controllers work an\' aw',
   ];
   lines.forEach((l,i) => txt(l,W/2,180+i*12,'#999','center',7,null));
-  if ((G.t>>5)%2) txt(btn('PRESS ENTER','PRESS A'),W/2,235,'#fff','center',10,null);
+  let info = '';
+  if (SAVED){ const d = SAVED, m = Math.floor(d.mins); info = '  '+[d.cfg.name, zoneAt(d.p.x).name, '£'+d.money, String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0')].join(' · '); }
+  splashMenu().forEach((l,i) => { const on = i===(G.splashSel||0); txt((on?'▶ ':'  ')+l+(l==='CONTINUE'?info:''),SAVED?90:W/2-54,(SAVED?229:233)+i*11,on?'#ffe23f':'#999','left',8,null); });
+  if (G.notice) txt(G.notice,W/2,22,'#7dff5a','center',8,null);
   txt('© LENNOX PRODUCTIONS',W/2,262,'#555','center',7,null);
 }
 function draw(){
   ctx.setTransform(1,0,0,1,0,0);
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   if (G.mode==='splash'){ drawSplash(); return; }
+  if (G.mode==='about'){ drawAbout(); return; }
   if (G.mode==='credits'){ drawCredits(); return; }
   if (G.mode==='create'){ drawCreate(); return; }
   if (G.mode==='ending'){ drawEnding(); return; }
+  if (cutscene()){ drawEscalator(); return; }
   if (G.shop){ drawShop(); drawDialog(); return; }
   drawWorld();
   drawHUD();
+  drawSubMsg();
   drawDev();
   drawDialog();
   drawOverlay();
