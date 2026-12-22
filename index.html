@@ -3,6 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="TAM">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="manifest" href="manifest.json">
 <title>TAM — Saturday Night in Glesga · Lennox Productions</title>
 <style>
   html,body{margin:0;height:100%;background:#000;display:flex;align-items:center;justify-content:center;overflow:hidden}
@@ -30,6 +38,7 @@
   body.touch.portrait #touch{display:none}
   body.touch.portrait #rotate{display:flex;position:fixed;inset:0;z-index:9;background:#07081a;color:#fff;flex-direction:column;align-items:center;justify-content:center;text-align:center;font:bold 16px/1.5 monospace;padding:24px;gap:22px}
   #rotate b{color:#ffd23f;font-size:24px} #rotate i{width:54px;height:96px;border:4px solid #ffd23f;border-radius:10px;animation:turn 2.4s ease-in-out infinite}
+  #tip{font-size:14px;border:1px solid #ffffff44;border-radius:8px;padding:10px 14px} #tip u{color:#ffd23f;text-decoration:none}
   #rotate button{font:bold 15px monospace;color:#111;background:#ffd23f;border:0;border-radius:8px;padding:12px 18px}
   @keyframes turn{0%,25%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
 </style>
@@ -42,7 +51,7 @@
   <button id="tMenu" class="sm" data-b="menu" aria-label="Pause">&#10074;&#10074;</button><button id="tMute" class="sm" data-b="view" aria-label="Mute">&#9835;</button>
   <button id="tFull" class="sm" aria-label="Full screen">&#9974;</button><button id="tName">TYPE YER NAME</button>
 </div>
-<div id="rotate"><i></i><div><b>TURN YER PHONE ROON</b><br>Tam only works sideyways.</div><button id="rFull">GO FULL SCREEN</button></div>
+<div id="rotate"><i></i><div><b>TURN YER PHONE ROON</b><br>Tam only works sideways.</div><div id="tip" hidden>Want it full screen?<br>Tap <u>Share</u>, then <u>Add to Home Screen</u></div><button id="rFull">GO FULL SCREEN</button></div>
 <script>
 "use strict";
 // =====================================================================
@@ -140,6 +149,9 @@ for (const el of document.querySelectorAll('#touch [data-b]')){
   st.addEventListener('pointermove', e => { if (e.pointerId===id) move(e); });
   for (const ev of ['pointerup','pointercancel','lostpointercapture']) st.addEventListener(ev, up);
 }
+// iPhones only let videos go full screen, so point them at the Home Screen instead (unless they've done it already)
+const IPHONE_TIP = /iPhone|iPod/.test(navigator.userAgent) && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches && !matchMedia('(display-mode: fullscreen)').matches;
+$('tip').hidden = !IPHONE_TIP;
 async function goFull(){   // Android can turn the screen itsel wance it's full screen
   try { if (document.fullscreenElement){ await document.exitFullscreen(); return; } await document.documentElement.requestFullscreen({navigationUI:'hide'}); await screen.orientation.lock('landscape'); } catch(e){}
 }
@@ -1175,7 +1187,7 @@ function clearSubFolk(){
   G.splats = G.splats.filter(b => areaOf(b.x)===STREET); G.parts = []; G.bubbles = []; G.lastFoe = null;
 }
 function putPlayer(x,y){
-  P.x = x; P.y = y; P.z = 0; P.vz = 0; setState(P,'idle'); G.zone = null;
+  P.x = x; P.y = y; P.z = 0; P.vz = 0; setState(P,'idle'); G.zone = null; G.zoneT = 0;
   const a = areaOf(x); G.camX = clamp(x-W/2,a.x0,a.x1-W);
 }
 function addFolk(area,spots,seated,skip=[]){
@@ -2406,7 +2418,7 @@ function drawHUD(){
   if (f){ txt(f.name,W-6,12,f.R.boss?'#ff5a5a':'#fff','right',8); bar(W-70,16,64,5,f.hp/f.max,f.R.boss?'#ff3a3a':'#ff9a2a'); }
   const ob = objectives();
   ob.forEach((o,i) => txt('▸ '+o,6,25+i*10,'#dde','left',7));
-  if (G.zoneT > 0){ ctx.globalAlpha = Math.min(1,G.zoneT/30); txt(G.zone.name,W/2,58,'#fff','center',12,'#000'); ctx.globalAlpha = 1; }
+  if (G.zone && G.zoneT > 0){ ctx.globalAlpha = Math.min(1,G.zoneT/30); txt(G.zone.name,W/2,58,'#fff','center',12,'#000'); ctx.globalAlpha = 1; }
   if (G.flash){ ctx.globalAlpha = Math.min(1,G.flash.t/30); R('#000a',W/2-110,64,220,22); txt('✔ '+G.flash.text,W/2,79,'#7f7','center',10); ctx.globalAlpha = 1; }
   // interaction prompt
   if (G.mode==='play' && !G.intro && !G.dlgQ.length && !G.shop && ['idle','walk','seat'].includes(P.state)){
@@ -2731,6 +2743,20 @@ function drawAbout(){
   txt("Ye're playin' the trial version. Cheers fur that.",24,226,'#99a','left',7,null);
   if ((G.t>>5)%2) txt(btn('PRESS ENTER TAE GO BACK','PRESS B TAE GO BACK'),24,264,'#fff','left',8);
 }
+// where the full game's headed: simple hand-drawn badges, no' the official artwork
+const PLATFORMS = [
+  ['STEAM',(x,y) => { ell(x,y,6,6,'#2a6fa8'); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x-5,y+1); ctx.lineTo(x-1,y+3); ctx.lineTo(x+2,y-2); ctx.stroke(); ell(x+2,y-2,2.6,2.6,'#fff'); ell(x+2,y-2,1.3,1.3,'#2a6fa8'); ell(x-1,y+3,1.6,1.6,'#fff'); }],
+  ['XBOX',(x,y) => { ell(x,y,6,6,'#2fa03a'); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(x-3.5,y+4); ctx.quadraticCurveTo(x-1,y-1,x+3.5,y-4); ctx.moveTo(x+3.5,y+4); ctx.quadraticCurveTo(x+1,y-1,x-3.5,y-4); ctx.stroke(); }],
+  ['PLAYSTATION',(x,y) => { R('#1a3a9a',x-6,y-6,12,12); ctx.lineWidth = 1; ctx.strokeStyle = '#5affb0'; ctx.beginPath(); ctx.moveTo(x-3,y-5); ctx.lineTo(x-.5,y-1); ctx.lineTo(x-5.5,y-1); ctx.closePath(); ctx.stroke();
+    ctx.strokeStyle = '#ff7a7a'; ctx.beginPath(); ctx.arc(x+3,y-3,2,0,7); ctx.stroke(); ctx.strokeStyle = '#ff9ae0'; ctx.strokeRect(x-4.5,y+1.5,3,3); ctx.strokeStyle = '#9ac8ff'; ctx.beginPath(); ctx.moveTo(x+1,y+1); ctx.lineTo(x+5,y+5); ctx.moveTo(x+5,y+1); ctx.lineTo(x+1,y+5); ctx.stroke(); }],
+  ['NINTENDO SWITCH',(x,y) => { R('#e0202a',x-6,y-5,5,11); R('#e0202a',x-5,y-6,4,13); R('#fff',x-4,y-4,2,2); R('#e0202a',x+1,y-5,5,11); R('#e0202a',x+1,y-6,4,13); R('#fff',x+3,y+1,2,2); }],
+];
+function drawPlatforms(y){
+  ctx.font = 'bold 7px monospace'; const lead = "COMIN' IN 2027 TAE", gap = 9, w = t => ctx.measureText(t).width;
+  const ws = PLATFORMS.map(q => w(q[0])), lw = w(lead); let x = Math.round(W/2 - (lw + ws.reduce((a,b) => a+b+16+gap,0))/2);
+  txt(lead,x,y+3,'#ffd23f','left',7,null); x += lw+gap;
+  PLATFORMS.forEach(([n,f],i) => { f(Math.round(x)+6,y); txt(n,x+16,y+3,'#dde','left',7,null); x += ws[i]+16+gap; });
+}
 function drawSplash(){
   R('#000',0,0,W,H);
   for (let i=0;i<120;i++) R('#ffffff18',(Math.random()*W)|0,(Math.random()*H)|0,1,1);
@@ -2751,12 +2777,14 @@ function drawSplash(){
     'Talk afore ye fight. Folk know things. The polis are watchin\'.',
     'P pause, save     M mute     Xbox controllers work an\' aw',
   ];
-  lines.forEach((l,i) => txt(l,W/2,180+i*12,'#999','center',7,null));
+  lines.forEach((l,i) => txt(l,W/2,176+i*11,'#999','center',7,null));
   let info = '';
   if (SAVED){ const d = SAVED, m = Math.floor(d.mins); info = '  '+[d.cfg.name, zoneAt(d.p.x).name, '£'+d.money, String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0')].join(' · '); }
-  splashMenu().forEach((l,i) => { const on = i===(G.splashSel||0); txt((on?'▶ ':'  ')+l+(l==='CONTINUE'?info:''),SAVED?90:W/2-54,(SAVED?229:233)+i*11,on?'#ffe23f':'#999','left',8,null); });
+  splashMenu().forEach((l,i) => { const on = i===(G.splashSel||0); txt((on?'▶ ':'  ')+l+(l==='CONTINUE'?info:''),SAVED?90:W/2-54,(SAVED?222:226)+i*11,on?'#ffe23f':'#999','left',8,null); });
   if (G.notice) txt(G.notice,W/2,22,'#7dff5a','center',8,null);
-  txt('© LENNOX PRODUCTIONS',W/2,262,'#555','center',7,null);
+  else if (IPHONE_TIP) txt('Fur full screen: tap Share, then Add to Home Screen',W/2,24,'#9cf','center',8,null);
+  drawPlatforms(253);
+  txt('© LENNOX PRODUCTIONS',W/2,268,'#555','center',6,null);
 }
 function draw(){
   ctx.setTransform(1,0,0,1,0,0);
@@ -2782,12 +2810,12 @@ function draw(){
 let acc = 0, last = performance.now();
 const DT = 1000/60;
 function frame(now){
+  requestAnimationFrame(frame);   // first, so wan bad frame cannae stop the game
   acc += Math.min(100, now-last); last = now;
-  if (portrait){ acc = 0; requestAnimationFrame(frame); return; }   // haud everythin' till the phone's turned
+  if (portrait){ acc = 0; return; }   // haud everythin' till the phone's turned
   pollPads(now);
   while (acc >= DT){ update(); acc -= DT; }
   draw();
-  requestAnimationFrame(frame);
 }
 if (matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints>0) setTouch(true);
 requestAnimationFrame(frame);
