@@ -722,10 +722,26 @@ function updateNPC(n){
   if (n.role==='junkie' || n.role==='spider') n.anim += .02;
   if (n.role==='stevie' && !Q.stevie && Math.abs(P.x-n.x)<120 && n.sayCd<=0){ say(n,"Eh... awright, Tam?",120); n.sayCd = 400; }
 }
+// naebody starts anythin' in front o' the polis (except durin' the Big Rab fight)
+const LAW_LINES = ["No' in front o' the polis...","Evenin', officer!","Jist oot fur a walk, officer.","Wait till they're away, pal.","Act natural. ACT NATURAL.","Ye're lucky they're here."];
+function behaving(e){
+  if (e.R.boss || (Q.rabFight && !Q.rab)) return e.wary = false;
+  const r = e.wary ? 140 : 110;   // a bit further tae get their nerve back, so they dinnae dither at the edge
+  return e.wary = G.npcs.some(n => n.role==='police' && !n.gone && Math.abs(n.x-e.x)<r);
+}
 function updateHostile(e){
   const R = e.R, dx = P.x-e.x, dy = P.y-e.y, adx = Math.abs(dx), ady = Math.abs(dy);
   const pDown = P.state==='down' || P.state==='getup' || P.state==='trip' || G.mode!=='play';
   const wind = R.wind||16;
+  if (behaving(e)){
+    if (e.state!=='idle' && e.state!=='walk') setState(e,'walk');   // lower that fist
+    e.cd = Math.max(e.cd,30);
+    if (e.sayCd<=0 && adx<200){ e.sayCd = 420; say(e,pick(LAW_LINES),110); }
+    moveTo(e, P.x + (dx>=0?-1:1)*(50+e.seed*45), YMIN + e.seed*(YMAX-YMIN), R.spd*.6);   // hing aboot at a distance
+    e.face = dx>=0?1:-1;
+    e.x = clamp(e.x, G.camX-30, G.camX+W+30); e.y = clamp(e.y,YMIN,YMAX);
+    return;
+  }
   switch (e.state){
     case 'idle': case 'walk': {
       e.face = dx>=0?1:-1;
@@ -1021,7 +1037,7 @@ function updateWorld(){
   if (G.shake > 0) G.shake = Math.max(0, G.shake - .35);
   for (const n of G.npcs) if (!n.gone) updateNPC(n);
   G.npcs = G.npcs.filter(n => !n.gone);
-  G.engaged = G.npcs.filter(n => n.attitude==='hostile' && !['enter','down','dying','beaten','leave','flee','away'].includes(n.state) && Math.abs(n.x-P.x)<W)
+  G.engaged = G.npcs.filter(n => n.attitude==='hostile' && !n.wary && !['enter','down','dying','beaten','leave','flee','away'].includes(n.state) && Math.abs(n.x-P.x)<W)
     .sort((a,b) => (Math.abs(a.x-P.x)+Math.abs(a.y-P.y)) - (Math.abs(b.x-P.x)+Math.abs(b.y-P.y))).slice(0,DIFFS[CFG.diff].gang);
   if (G.boss && !G.boss.gone && G.boss.attitude==='hostile' && !G.engaged.includes(G.boss)) G.engaged.push(G.boss);
   for (const it of G.items){ it.t++; if (it.z>0 || it.vz){ it.vz = (it.vz||0) - .25; it.z += it.vz; if (it.z<=0){ it.z = 0; it.vz = 0; } } }
@@ -1758,7 +1774,7 @@ function drawObj(o){
   if ((o.role==='junkie'||o.role==='spider') && o.state==='idle') ox = Math.sin(G.t*.04+o.seed*6)*1.5;
   drawFigure(o,sx+ox,sy,poseOf(o),o.anim,L,face,o.weapon?o.weapon.kind:null);
   if (o.cls==='npc' && o.attitude==='hostile' && o.state!=='dying' && o.state!=='down' && !o.R.boss){
-    R('#ff3030',Math.round(sx)-1,Math.round(sy-48*(o.scale||1)),2,2);
+    R(o.wary?'#7ab8ff':'#ff3030',Math.round(sx)-1,Math.round(sy-48*(o.scale||1)),2,2);
   }
 }
 
